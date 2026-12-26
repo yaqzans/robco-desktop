@@ -36,3 +36,5 @@ n=int(1.3*R); hum=[min(1,i/(.25*R),(n-i)/(.8*R))*(math.sin(2*math.pi*60*i/R)+.5*
 save("boot",mix([(0,1.4,key(.12,95,1500,1.8)),(.04,.22,hum)],1.35),.5)
 R=22050; n=R*10   # looping monitor hum
 save("hum",[min(1,i/(.5*R),(n-i)/(.5*R))*(math.sin(2*math.pi*60*i/R)+.5*math.sin(2*math.pi*120*i/R)+.18*math.sin(2*math.pi*240*i/R))*(1+.08*math.sin(2*math.pi*.5*i/R)) for i in range(n)],.11)
+R=44100; tone=lambda f,d:[v*math.exp(-i/R*3.2) for i,v in enumerate(flat(f,d))]   # quest done: relay clunk and three dull rising tones
+save("quest",mix([(0,.6,key(.08,150,2200,1.3)),(.07,.7,tone(294,.2)),(.24,.75,tone(370,.2)),(.41,.9,tone(440,.75))],1.25),.30)

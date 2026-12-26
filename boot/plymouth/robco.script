@@ -1,0 +1,96 @@
+# RobCo startup screen. Made by tools/make_boot.py from tools/robco.script.in
+W = Window.GetWidth(); H = Window.GetHeight(); sx = W / 1920; sy = H / 1080;
+Window.SetBackgroundTopColor(0, 0, 0); Window.SetBackgroundBottomColor(0, 0, 0);
+boot.x[0] = 157; boot.y[0] = 93;
+boot.x[1] = 152; boot.y[1] = 160;
+boot.x[2] = 148; boot.y[2] = 226;
+boot.x[3] = 144; boot.y[3] = 285;
+boot.x[4] = 143; boot.y[4] = 318;
+boot.x[5] = 143; boot.y[5] = 379;
+boot.x[6] = 140; boot.y[6] = 415;
+boot.x[7] = 139; boot.y[7] = 445;
+boot.x[8] = 139; boot.y[8] = 476;
+boot.x[9] = 139; boot.y[9] = 509;
+boot.x[10] = 139; boot.y[10] = 541;
+boot.x[11] = 139; boot.y[11] = 570;
+boot.x[12] = 140; boot.y[12] = 634;
+boot.n = 13;
+bar.x = 145; bar.y = 790; fill.x = 304;
+halt.x[0] = 626; halt.y[0] = 93;
+halt.x[1] = 672; halt.y[1] = 125;
+halt.x[2] = 148; halt.y[2] = 226;
+halt.x[3] = 144; halt.y[3] = 288;
+halt.x[4] = 143; halt.y[4] = 319;
+halt.x[5] = 142; halt.y[5] = 350;
+halt.x[6] = 142; halt.y[6] = 411;
+halt.n = 7;
+again.x[0] = 626; again.y[0] = 93;
+again.x[1] = 672; again.y[1] = 125;
+again.x[2] = 148; again.y[2] = 224;
+again.x[3] = 144; again.y[3] = 288;
+again.x[4] = 143; again.y[4] = 319;
+again.x[5] = 142; again.y[5] = 349;
+again.n = 6;
+update.x[0] = 626; update.y[0] = 93;
+update.x[1] = 672; update.y[1] = 125;
+update.x[2] = 148; update.y[2] = 226;
+update.x[3] = 146; update.y[3] = 287;
+update.x[4] = 143; update.y[4] = 318;
+update.n = 5;
+
+fun load(name) {
+    local.i = Image(name + ".png");
+    if (sx != 1 || sy != 1) i = i.Scale(Math.Int(i.GetWidth() * sx + 0.5), Math.Int(i.GetHeight() * sy + 0.5));
+    return i;
+}
+fun place(image, x, y, z) {
+    local.s = Sprite(image);
+    s.SetPosition(Math.Int(x * sx), Math.Int(y * sy), z);
+    return s;
+}
+
+mode = Plymouth.GetMode();
+set = boot; name = "boot";
+if (mode == "shutdown") { set = halt; name = "halt"; }
+if (mode == "reboot") { set = again; name = "again"; }
+if (mode == "updates" || mode == "system-upgrade" || mode == "firmware-upgrade") { set = update; name = "update"; }
+
+screen_sprite = place(load("screen"), 0, 0, 0);
+for (i = 0; i < set.n; i++) { line[i] = place(load(name + i), set.x[i], set.y[i], 1 + i); line[i].SetOpacity(0); }
+shown = 0; ticks = 0; progress = 0; drawn = -1;
+if (name == "boot") {
+    bar_sprite = place(load("bar"), bar.x, bar.y, 50); bar_sprite.SetOpacity(0);
+    fill_image = load("fill"); fill_sprite = Sprite(); fill_sprite.SetPosition(Math.Int(fill.x * sx), Math.Int(bar.y * sy), 51);
+}
+
+# about 50 times a second: print the next line, then fill the bar one mark at a time
+fun refresh() {
+    global.ticks++;
+    if (shown < set.n && ticks % 9 == 0) { line[shown].SetOpacity(1); global.shown++; }
+    if (name == "boot" && shown == set.n) {
+        bar_sprite.SetOpacity(1);
+        step = Math.Int(progress * 40);
+        if (step > 40) step = 40;
+        if (step > drawn && step > 0) { global.drawn = step; fill_sprite.SetImage(fill_image.Crop(0, 0, Math.Int(fill_image.GetWidth() * step / 40), fill_image.GetHeight())); }
+    }
+}
+Plymouth.SetRefreshFunction(refresh);
+fun on_progress(time, p) { global.progress = p; }
+Plymouth.SetBootProgressFunction(on_progress);
+
+# messages (disk checks) and passwords (encrypted disks)
+message_sprite = Sprite();
+fun on_message(text) { message_sprite.SetImage(Image.Text(text, 0.18, 1, 0.46)); message_sprite.SetPosition(Math.Int(150 * sx), Math.Int(860 * sy), 60); }
+Plymouth.SetMessageFunction(on_message);
+fun on_hide(text) { message_sprite.SetImage(Image.Text("", 0, 0, 0)); }
+Plymouth.SetHideMessageFunction(on_hide);
+ask_sprite = Sprite();
+fun on_password(prompt, bullets) {
+    stars = ""; for (i = 0; i < bullets; i++) stars += "*";
+    ask_sprite.SetImage(Image.Text(prompt + " > " + stars, 0.18, 1, 0.46)); ask_sprite.SetPosition(Math.Int(150 * sx), Math.Int(820 * sy), 61); ask_sprite.SetOpacity(1);
+}
+Plymouth.SetDisplayPasswordFunction(on_password);
+fun on_normal() { ask_sprite.SetOpacity(0); }
+Plymouth.SetDisplayNormalFunction(on_normal);
+fun on_quit() { for (i = 0; i < set.n; i++) line[i].SetOpacity(1); }
+Plymouth.SetQuitFunction(on_quit);

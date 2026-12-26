@@ -12,6 +12,10 @@ A Fallout-style terminal that replaces your Linux desktop. It looks like an old 
 |---|---|
 | ![Amber](screenshots/amber.png) | ![Startup](screenshots/boot.png) |
 
+| Quest log | Startup screen |
+|---|---|
+| ![Quest log](screenshots/quests.png) | ![Startup screen](screenshots/startup.png) |
+
 | Search | Projects |
 |---|---|
 | ![Search](screenshots/search.png) | ![Projects](screenshots/projects.png) |
@@ -24,12 +28,14 @@ A Fallout-style terminal that replaces your Linux desktop. It looks like an old 
 
 - **Search:** start typing to find apps, projects, files and pages.
 - **Projects:** lists `~/Projects` with git status. Open Claude Code in a project, start a new one, or download one from GitHub.
-- **Holotapes:** notes and a to-do list, saved as plain text in `~/Documents/Holotapes`.
+- **Quest log:** your to-do list as quests with objectives, XP and levels.
+- **Robot helper:** reacts to low battery, finished downloads, updates, quests and late nights. Click it to chat.
+- **Holotapes:** notes, saved as plain text in `~/Documents/Holotapes`.
 - **Radio:** internet stations, controls for Spotify and other players, and a live visualizer.
 - **Hacking minigame:** guess the password in four tries. Matching brackets remove duds or restore your attempts.
-- **Working controls:** the volume and brightness knobs and the power switch on the casing do what they say.
+- **Working controls:** the volume and brightness knobs and the orange power button on the casing do what they say.
 - **Info panel:** time, battery and open windows. Weather is optional.
-- **Old monitor feel:** worn silver casing, curved glass, scanlines, flicker, startup text, switch-off effect, screensaver, and green or amber text.
+- **Old monitor feel:** dull metal casing modelled on the in-game terminals, curved glass, scanlines, afterglow, a picture jolt between pages, flicker, startup text, switch-off effect, screensaver, and green or amber text.
 - **Sounds:** generated from scratch, with separate volume and on/off switches.
 
 ## Requirements
@@ -68,6 +74,15 @@ The terminal is your desktop, so it sits behind your windows. Press **Super+D** 
 
 Color, brightness, effects, screensaver and weather are on the **Display** page. Radio stations are listed near the top of `extras.py`.
 
+## Startup and login screens (optional)
+
+Makes the computer start, shut down and log in like a RobCo terminal. This one changes system files, so it needs sudo. Made for Linux Mint.
+
+```bash
+sudo ./install-boot.sh            # install
+sudo ./install-boot.sh --remove   # put the old ones back
+```
+
 ## Uninstall
 
 ```bash
@@ -84,8 +99,10 @@ There is no tracking. It goes online only to play radio, talk to GitHub when you
 
 - `robco.py`: window, drawing, basic pages and the minigame
 - `extras.py`: search, projects, holotapes, radio, info panel and effects
+- `quests.py`, `robot.py`: quest log and robot helper
+- `boot/`: startup and login screens, drawn by `tools/make_boot.py`
 - `tools/make_sounds.py`: generates the sounds
-- `tools/make_casing.py`: draws the casing (needs Pillow, takes about a minute)
+- `tools/make_casing.py`: draws the casing (needs Pillow and numpy)
 
 Run the tests, which also save a picture of every page:
 

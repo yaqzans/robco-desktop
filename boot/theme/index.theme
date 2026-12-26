@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=RobCo
+Comment=Green terminal look for the login screen
+
+[X-GNOME-Metatheme]
+GtkTheme=RobCo

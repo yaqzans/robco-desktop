@@ -4,15 +4,15 @@ import json, math, os, random, re, shutil, subprocess, sys, time, traceback
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('PangoCairo', '1.0')
 from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Gio, Pango, PangoCairo
-import cairo, extras
+import cairo, extras, quests, robot
 HOME = os.path.expanduser('~'); HERE = os.path.dirname(os.path.abspath(__file__)); CONF = os.path.join(HERE, 'sound.json')
-G = (0.18, 1.0, 0.46); FONT = 'FSEX302, VT323, monospace'; CURVE = .035; LIVE = False
+G = (0.18, 1.0, 0.46); FONT = 'Fixedsys Excelsior, FSEX302, VT323, monospace'; CURVE = .035; LIVE = False
 WORDS = "SETTLER CARAVAN RANGERS OUTPOST DESERTS SHELTER REACTOR CIRCUIT NETWORK STATION TRADERS RAIDERS PLASMAS MACHINE VICTORY MISSION TERRAIN COUNTER CENTRAL WARNING".split()
-CFG = dict(volume=60, clicks=True, hover=True, typing=True, results=True, hum=False, amber=False, flicker=True, band=True, saver=True, city='')
+CFG = dict(volume=60, clicks=True, hover=True, typing=True, results=True, hum=False, amber=False, flicker=True, band=True, saver=True, robot=True, glow=True, xp=0, active='', city='')
 try:
     with open(CONF) as f: _c = json.load(f)
     if isinstance(_c, dict):
-        CFG.update({k: v for k, v in _c.items() if k in CFG and type(v) is type(CFG[k])}); CFG['volume'] = max(0, min(100, CFG['volume']))
+        CFG.update({k: v for k, v in _c.items() if k in CFG and type(v) is type(CFG[k])}); CFG['volume'] = max(0, min(100, CFG['volume'])); CFG['xp'] = max(0, CFG['xp'])
         if isinstance(_c.get('geo'), list) and len(_c['geo']) == 2: CFG['geo'] = _c['geo']
 except (OSError, ValueError): pass
 def guard(fn):
@@ -21,7 +21,7 @@ def guard(fn):
         try: return fn(*a)
         except Exception: traceback.print_exc(); return True
     return run
-KIND = dict(select='clicks', hover='hover', type='typing', bad='results', good='results', boot='clicks', hum='hum'); last = {}
+KIND = dict(select='clicks', hover='hover', type='typing', bad='results', good='results', quest='results', boot='clicks', hum='hum'); last = {}
 
 def spawn(*cmd, cwd=HOME):
     try: subprocess.Popen(cmd, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -61,11 +61,11 @@ def save_cfg():
 class Row:
     def __init__(self, text='', act=None, center=False, col=0, row=None): self.text, self.act, self.center, self.col, self.row = text, act, center, col, row
 
-extras.bind(globals())
+for _m in (extras, quests, robot): _m.bind(globals())
 
-class Robco(extras.Extras, Gtk.Window):
+class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
     def __init__(self, live=True):
-        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.box = None; self.cw, self.ch = 16, 32; self.px = 32; self.x0, self.y0, self.M = 140, 84, 40; self.extras_init(live); self.recolor_quiet()
+        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.box = None; self.cw, self.ch = 16, 32; self.px = 32; self.x0, self.y0, self.M = 140, 84, 40; self.canvas = None; self.extras_init(live); self.recolor_quiet()
         self.area = Gtk.DrawingArea(); self.add(self.area); self.area.connect('draw', lambda w, cr: self.paint(cr, w.get_allocated_width(), w.get_allocated_height()))
         if live:
             self.set_type_hint(Gdk.WindowTypeHint.DESKTOP); self.set_decorated(False); self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True); self.set_keep_below(True); self.stick()
@@ -73,7 +73,7 @@ class Robco(extras.Extras, Gtk.Window):
             self.area.connect('motion-notify-event', self.on_move); self.area.connect('button-press-event', self.on_click); self.connect('key-press-event', self.on_key); self.connect('destroy', Gtk.main_quit)
             self.fit(); self.get_screen().connect('monitors-changed', lambda *_: self.fit()); self.get_screen().connect('size-changed', lambda *_: self.fit())
             GLib.timeout_add(500, guard(self.tick)); GLib.timeout_add(2000, guard(self.refresh)); GLib.timeout_add(9500, guard(lambda: (sound('hum'), True)[1]))
-        self.go(self.boot if live else self.main)
+        self.robot_init(live); self.go(self.boot if live else self.main)
     def set_color(self, c):
         global G
         G = c; self.case = None
@@ -84,6 +84,7 @@ class Robco(extras.Extras, Gtk.Window):
         if box != self.box: self.box = box; self.move(r.x, r.y); self.resize(r.width, r.height)
     # ---- pages
     def go(self, page, *a):
+        self.afterglow()
         self.page, self.args, self.sel = page, a, 0; self.rows = self.build_rows(); self.total = sum(len(r.text) + 1 for r in self.rows); self.shown = 0; self.job += 1; self.on_page()
         sound('type', .3); GLib.timeout_add(30, self.typing, self.job); self.area.queue_draw()
     def build_rows(self):
@@ -109,7 +110,7 @@ class Robco(extras.Extras, Gtk.Window):
         return self.head('Server 1') + [Row(f'Welcome, {user}. Type to search.'), Row('_' * 60)] + [Row('> ' + t, f) for t, f in (
             ('Claude Code', lambda: spawn('gnome-terminal', '--maximize', '--working-directory=' + proj, '--', claude)), ('Claude Desktop', lambda: spawn('claude-desktop') if shutil.which('claude-desktop') else spawn('xdg-open', 'https://claude.ai')),
             ('Web Browser', lambda: self.browser()), ('Projects', lambda: self.go(self.projects)), ('File System', lambda: self.go(self.files)), ('Programs', lambda: self.go(self.programs, 0)),
-            ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('Command Line', lambda: spawn('gnome-terminal')), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)),
+            ('Quest Log', lambda: self.go(self.questlog)), ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('Command Line', lambda: spawn('gnome-terminal')), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)),
             ('System Settings', lambda: spawn('cinnamon-settings')), ('Hack Terminal', self.newgame), ('Power', lambda: self.go(self.power)))]
     def browser(self):
         a = Gio.AppInfo.get_default_for_type('x-scheme-handler/https', False)
@@ -202,7 +203,7 @@ class Robco(extras.Extras, Gtk.Window):
         for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)): cr.move_to(x + dx, y + dy); PangoCairo.show_layout(cr, l)
         cr.set_source_rgba(*G, .92); cr.move_to(x, y); PangoCairo.show_layout(cr, l)
     def glass(self, c, w, h, m=0):
-        L, T, R, B = 88 * w / 1920 + m, 60 * h / 1040 + m, w - 88 * w / 1920 - m, h - 98 * h / 1040 - m; k = 46; b = 16
+        L, T, R, B = 88 * w / 1920 + m, 60 * h / 1040 + m, w - 88 * w / 1920 - m, h - 98 * h / 1040 - m; k = 78; b = 16
         c.new_path(); c.move_to(L + k, T + b/2); c.curve_to(w*.35, T - b/2, w*.65, T - b/2, R - k, T + b/2); c.curve_to(R - 10, T + b/2, R - b/2, T + 10, R - b/2, T + k)
         c.curve_to(R + b/2, h*.35, R + b/2, h*.65, R - b/2, B - k); c.curve_to(R - b/2, B - 10, R - 10, B - b/2, R - k, B - b/2); c.curve_to(w*.65, B + b/2, w*.35, B + b/2, L + k, B - b/2)
         c.curve_to(L + 10, B - b/2, L + b/2, B - 10, L + b/2, B - k); c.curve_to(L - b/2, h*.65, L - b/2, h*.35, L + b/2, T + k); c.curve_to(L + b/2, T + 10, L + 10, T + b/2, L + k, T + b/2); c.close_path()
@@ -210,9 +211,9 @@ class Robco(extras.Extras, Gtk.Window):
     def unwarp(self, x, y, w, h):
         cx, cy = w / 2, h / 2; ys = cy + (y - cy) / (1 - CURVE * ((x - cx) / cx) ** 2); return cx + (x - cx) / (1 - CURVE * ((ys - cy) / cy) ** 2), ys
     def warp(self, cr, w, h, box):
-        cx, cy = w / 2, h / 2; x1, y1, x2, y2 = box; t = cairo.Context(self.mid); t.set_operator(cairo.OPERATOR_SOURCE)
+        cx, cy = w / 2, h / 2; x1, y1, x2, y2 = box; sl = self.slip; dy = round(34 * sl * math.cos(sl * 9)); t = cairo.Context(self.mid); t.set_operator(cairo.OPERATOR_SOURCE)
         for y in range(max(0, int(y1) - self.M) // 4 * 4, min(h, int(y2) + self.M), 4):
-            k = 1 - CURVE * ((y + 2 - cy) / cy) ** 2; p = cairo.SurfacePattern(self.canvas); p.set_extend(cairo.EXTEND_PAD); p.set_filter(cairo.FILTER_BILINEAR); p.set_matrix(cairo.Matrix(1 / k, 0, 0, 1, cx - cx / k, 0)); t.set_source(p); t.rectangle(x1 - 2, y, x2 - x1 + 4, 4); t.fill()
+            dx = 70 * sl * math.exp(-y / (h * .22)) * math.sin(y / 45 + sl * 14) if sl else 0; k = 1 - CURVE * ((y + 2 - cy) / cy) ** 2; p = cairo.SurfacePattern(self.canvas); p.set_extend(cairo.EXTEND_PAD); p.set_filter(cairo.FILTER_BILINEAR); p.set_matrix(cairo.Matrix(1 / k, 0, 0, 1, cx - cx / k - dx, -dy)); t.set_source(p); t.rectangle(x1 - 2, y, x2 - x1 + 4, 4); t.fill()
         for x in range(max(0, int(x1)) // 4 * 4, min(w, int(x2) + 1), 4):
             k = 1 - CURVE * ((x + 2 - cx) / cx) ** 2; p = cairo.SurfacePattern(self.mid); p.set_extend(cairo.EXTEND_PAD); p.set_filter(cairo.FILTER_BILINEAR); p.set_matrix(cairo.Matrix(1, 0, 0, 1 / k, 0, cy - cy / k)); cr.set_source(p); cr.rectangle(x, y1, 4, y2 - y1); cr.fill()
     def dirty(self, x, y, w, h): self.area.queue_draw_area(int(x) - self.M, int(y) - self.M, int(w) + 2 * self.M, int(h) + 2 * self.M)
@@ -221,14 +222,17 @@ class Robco(extras.Extras, Gtk.Window):
         ov = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); c = cairo.Context(ov); c.set_source_rgba(0, 0, 0, .24)
         for y in range(0, h, 4): c.rectangle(0, y, w, 2)
         c.fill(); g = cairo.RadialGradient(w/2, h/2, h*.5, w/2, h/2, w*.6); g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, .5); c.set_source(g); c.paint()
-        c.save(); self.glass(c, w, h, 14); c.clip(); g = cairo.LinearGradient(0, 40, 0, h * .30); g.add_color_stop_rgba(0, .85, 1, .9, .085); g.add_color_stop_rgba(1, .85, 1, .9, 0)
-        c.move_to(0, 0); c.line_to(w, 0); c.line_to(w, h * .10); c.curve_to(w * .7, h * .27, w * .3, h * .27, 0, h * .10); c.close_path(); c.set_source(g); c.fill(); c.restore()
+        c.save(); self.glass(c, w, h, 14); c.clip()   # soft room light on the glass: a tall smudge at the upper right and a faint band along the top
+        for x, y, rx, ry, a in ((.735, .27, .075, .30, .20), (.735, .20, .045, .16, .16), (.42, .115, .40, .085, .10)):
+            c.save(); c.translate(w * x, h * y); c.scale(w * rx, h * ry); g = cairo.RadialGradient(0, 0, 0, 0, 0, 1); [g.add_color_stop_rgba(q, .62, 1, .85, a * (1 - q * q) ** 2) for q in (0, .2, .4, .6, .8, 1)]; c.set_source(g); c.arc(0, 0, 1, 0, 7); c.fill(); c.restore()
+        c.restore()
         for i in range(26): self.glass(c, w, h, i); c.set_source_rgba(0, 0, 0, .34 * (1 - i / 26) ** 1.5); c.set_line_width(2.2); c.stroke()
         self.glass(c, w, h, 5); c.set_source_rgba(.75, 1, .85, .07); c.set_line_width(2); c.stroke()
         case = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); k = cairo.Context(case); k.set_source_rgb(.62, .64, .66); k.paint()
         try: im = GdkPixbuf.Pixbuf.new_from_file(os.path.join(HERE, 'casing.jpg')); k.save(); k.scale(w / im.get_width(), h / im.get_height()); Gdk.cairo_set_source_pixbuf(k, im, 0, 0); k.paint(); k.restore()
         except GLib.Error as e: print(e, file=sys.stderr)
         for i in range(8): self.glass(k, w, h, -8 + i); v = .09 - .009 * i; k.set_source_rgb(v, v, v); k.set_line_width(2); k.stroke()
+        for i in range(30): self.glass(k, w, h, -8 - i); k.set_source_rgba(*G, .085 * (1 - i / 30) ** 2); k.set_line_width(2.2); k.stroke()   # screen light on the frame
         k.set_operator(cairo.OPERATOR_CLEAR); self.glass(k, w, h); k.fill(); c.set_source_surface(case, 0, 0); c.paint(); self.case = (w, h, bg, ov)
     def paint_all(self, out_cr, w, h):
         if not self.case or self.case[:2] != (w, h): self.px = max(8, round(32 * min(w / 1920, h / 1040))); self.x0, self.y0, self.M = round(140 * w / 1920), round(84 * h / 1040), int(max(w, h) * .02) + 4; self.build(w, h); self.canvas = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h); self.mid = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
@@ -238,7 +242,7 @@ class Robco(extras.Extras, Gtk.Window):
         for R in self.rows:
             if left <= 0: break
             r = R.row if R.row is not None else r + 1; t = R.text[:left]; left -= len(R.text) + 1; x = x0 + (R.col + ((cols - len(R.text)) // 2 if R.center else 0)) * self.cw; y = y0 + r * self.ch; pr = (x + len(t) * self.cw, y)
-            if R.act: wd = 46 if self.page == self.programs else 60 if self.page not in (self.hack, self.editor) else len(t); self.hits.append(([(x, y, t, wd * self.cw)], R.act, t))
+            if R.act: wd = 46 if self.page == self.programs else 30 if self.page == self.main else 60 if self.page not in (self.hack, self.editor) else len(t); self.hits.append(([(x, y, t, wd * self.cw)], R.act, t))
             else: draw.append((x, y, t))
         if self.page == self.hack and self.shown >= self.total and self.g['state'] == 'play':
             def seg(a, b): return [(x0 + ((7 if q < 17 else 28) + max(a, q*12) % 12) * self.cw, y0 + (5 + q % 17) * self.ch, ''.join(self.g['mem'][max(a, q*12):min(b, q*12+12)]), None) for q in range(a // 12, (b - 1) // 12 + 1)]
@@ -246,9 +250,9 @@ class Robco(extras.Extras, Gtk.Window):
             self.hits = [s[1:] for s in sorted(spots, key=lambda s: s[0])] + self.hits
         for d in draw: self.text(cr, *d)
         if self.shown >= self.total:
-            if self.page == self.main: self.panel(cr, x0, y0)
+            if self.page == self.main: self.panel(cr, x0, y0); self.draw_robot(cr, x0, y0)
             self.extra_draw(cr, x0, y0)
-        self.sel = min(self.sel, max(0, len(self.hits) - 1))
+        self.sel = min(self.sel, max(0, len(self.hits) - 1)); self.draw_trail(cr)
         for i, (segs, _, _) in enumerate(self.hits):
             if self.page == self.hack and self.shown >= self.total and i < len(self.hits) - 2 and i != self.sel: continue
             for x, y, t, wd in segs: self.text(cr, x, y, t, i == self.sel, wd)
@@ -258,16 +262,17 @@ class Robco(extras.Extras, Gtk.Window):
         if self.entry: px, lab = x0, '>' + self.entry[0] + self.entry[1]; done = True
         if done and self.page != self.boot: self.text(cr, px, yb, lab); pr = (px + len(lab) * self.cw, yb)
         if self.page == self.editor and not self.entry: pr = (x0 + self.caret[1] * self.cw, y0 + self.caret[0] * self.ch)
+        if done: self.draw_banner(cr, x0, y0, cols)
         self.cur = (int(pr[0]) - 2, int(pr[1]), int(self.cw) + 6, int(self.ch))
         if self.blink: cr.set_source_rgba(*G, .92); cr.rectangle(pr[0] + 1, pr[1] + 3, self.cw, self.ch - 6); cr.fill()
-        cr = out_cr; self.canvas.flush(); self.warp(cr, w, h, box); cr.set_source_surface(self.case[3], 0, 0); cr.paint(); self.controls(cr, w, h); self.effects(cr, w, h)
+        self.draw_ghost(cr); cr = out_cr; self.canvas.flush(); self.warp(cr, w, h, box); cr.set_source_surface(self.case[3], 0, 0); cr.paint(); self.controls(cr, w, h); self.effects(cr, w, h)
     # ---- input
     def at(self, e):
         if not self.case: return None
         ex, ey = self.unwarp(e.x, e.y, *self.case[:2]); return next((i for i, (s, _, _) in enumerate(self.hits) for x, y, t, w in s if x - 4 <= ex <= x + (w or len(t) * self.cw) + 4 and y <= ey < y + self.ch), None)
     def on_move(self, w, e):
         i = self.at(e)
-        if i is not None and i != self.sel: sound('hover', .05); self.sel = i; self.area.queue_draw()
+        if i is not None and i != self.sel: sound('hover', .05); self.select(i); self.area.queue_draw()
     def run(self, i):
         if self.fold: return
         if self.page == self.boot: self.go(self.main); return
@@ -276,13 +281,14 @@ class Robco(extras.Extras, Gtk.Window):
     def on_click(self, w, e):
         if e.type != Gdk.EventType.BUTTON_PRESS: return
         if e.button == 1 and self.press_control(e): return
+        if e.button == 1 and self.at(e) is None and self.press_robot(e): return
         if e.button == 1: self.run(self.at(e))
         elif e.button == 3: self.go(self.main)
     def on_key(self, w, e):
         k = Gdk.keyval_name(e.keyval) or ''; n = max(1, len(self.hits))
         if self.key_extra(e, k): return True
-        if k in ('Down', 'Right'): self.sel = (self.sel + 1) % n; sound('hover', .05)
-        elif k in ('Up', 'Left'): self.sel = (self.sel - 1) % n; sound('hover', .05)
+        if k in ('Down', 'Right'): self.select((self.sel + 1) % n); sound('hover', .05)
+        elif k in ('Up', 'Left'): self.select((self.sel - 1) % n); sound('hover', .05)
         elif k in ('Return', 'KP_Enter'): self.run(self.sel)
         elif k in ('BackSpace', 'Escape'): self.go(self.main)
         else: return False

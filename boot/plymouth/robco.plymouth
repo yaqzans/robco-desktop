@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=RobCo
+Description=RobCo terminal startup screen
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/robco
+ScriptFile=/usr/share/plymouth/themes/robco/robco.script

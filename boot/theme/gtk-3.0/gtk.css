@@ -1,0 +1,15 @@
+/* Login screen look: green text on dark glass, square corners, no shading */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+@define-color robco #2eff75;
+@define-color robco_dim #1a8c44;
+@define-color robco_dark #03140a;
+* { border-radius: 0; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }
+window, menubar, .menubar, menu, .menu, popover, entry, button, label, combobox, box { color: @robco; }
+menubar, .menubar { background-color: @robco_dark; background-image: none; border: none; }
+menu, .menu, .context-menu, popover, tooltip { background-color: @robco_dark; border: 1px solid @robco_dim; }
+menuitem { color: @robco; } menuitem:hover, menuitem:selected { background-color: @robco; color: @robco_dark; } menuitem:hover label { color: @robco_dark; }
+entry { background-color: rgba(3, 20, 10, .85); background-image: none; border: 1px solid @robco; caret-color: @robco; padding: 6px 8px; }
+entry selection { background-color: @robco; color: @robco_dark; }
+button { background-color: rgba(3, 20, 10, .85); background-image: none; border: 1px solid @robco_dim; }
+button:hover, button:focus { background-color: @robco; border-color: @robco; color: @robco_dark; } button:hover label, button:focus label, button:hover image, button:focus image { color: @robco_dark; }
+entry, entry:focus, .lightdm entry, .lightdm entry:focus { border-radius: 0; border: 1px solid @robco; outline: none; box-shadow: none; color: @robco; }

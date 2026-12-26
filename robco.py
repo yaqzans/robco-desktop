@@ -65,7 +65,7 @@ extras.bind(globals())
 
 class Robco(extras.Extras, Gtk.Window):
     def __init__(self, live=True):
-        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.cw, self.ch = 16, 32; self.extras_init(live); self.recolor_quiet()
+        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.box = None; self.cw, self.ch = 16, 32; self.extras_init(live); self.recolor_quiet()
         self.area = Gtk.DrawingArea(); self.add(self.area); self.area.connect('draw', lambda w, cr: self.paint(cr, w.get_allocated_width(), w.get_allocated_height()))
         if live:
             self.set_type_hint(Gdk.WindowTypeHint.DESKTOP); self.set_decorated(False); self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True); self.set_keep_below(True); self.stick()
@@ -79,7 +79,8 @@ class Robco(extras.Extras, Gtk.Window):
         G = c; self.case = None
     def recolor_quiet(self): self.set_color((1.0, .72, .26) if CFG['amber'] else (.18, 1.0, .46))
     def fit(self):
-        d = Gdk.Display.get_default(); r = (d.get_primary_monitor() or d.get_monitor(0)).get_workarea(); self.move(r.x, r.y); self.resize(r.width, r.height)
+        d = Gdk.Display.get_default(); r = (d.get_primary_monitor() or d.get_monitor(0)).get_workarea(); box = (r.x, r.y, r.width, r.height)
+        if box != self.box: self.box = box; self.move(r.x, r.y); self.resize(r.width, r.height)
     # ---- pages
     def go(self, page, *a):
         self.page, self.args, self.sel = page, a, 0; self.rows = self.build_rows(); self.total = sum(len(r.text) + 1 for r in self.rows); self.shown = 0; self.job += 1; self.on_page()
@@ -183,6 +184,7 @@ class Robco(extras.Extras, Gtk.Window):
         return L + [Row(row=22), Row('> New Game', self.newgame), Row('> Back', lambda: self.go(self.main), col=20, row=23)]
     # ---- timers
     def refresh(self):
+        if self.live: self.fit()   # the taskbar may appear or change size after login
         self.extras_refresh()
         if self.page == self.status and self.shown >= self.total: self.redo()
         return True

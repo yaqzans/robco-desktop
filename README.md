@@ -8,9 +8,17 @@ A Fallout-style terminal that replaces your Linux desktop. It looks like an old 
 |---|---|
 | ![Hacking](screenshots/hack.png) | ![Radio](screenshots/radio.png) |
 
-| Amber mode | Sound settings |
+| Amber mode | Startup |
 |---|---|
-| ![Amber](screenshots/amber.png) | ![Sound settings](screenshots/sounds.png) |
+| ![Amber](screenshots/amber.png) | ![Startup](screenshots/boot.png) |
+
+| Search | Projects |
+|---|---|
+| ![Search](screenshots/search.png) | ![Projects](screenshots/projects.png) |
+
+| Sound settings |
+|---|
+| ![Sound settings](screenshots/sounds.png) |
 
 ## Features
 
@@ -19,8 +27,9 @@ A Fallout-style terminal that replaces your Linux desktop. It looks like an old 
 - **Holotapes:** notes and a to-do list, saved as plain text in `~/Documents/Holotapes`.
 - **Radio:** internet stations, controls for Spotify and other players, and a live visualizer.
 - **Hacking minigame:** guess the password in four tries. Matching brackets remove duds or restore your attempts.
-- **Info panel:** time, battery, processor load and open windows. Weather is optional.
-- **Old monitor feel:** curved glass, scanlines, flicker, startup text, switch-off effect, screensaver, and green or amber text.
+- **Working controls:** the volume and brightness knobs and the power switch on the casing do what they say.
+- **Info panel:** time, battery and open windows. Weather is optional.
+- **Old monitor feel:** worn silver casing, curved glass, scanlines, flicker, startup text, switch-off effect, screensaver, and green or amber text.
 - **Sounds:** generated from scratch, with separate volume and on/off switches.
 
 ## Requirements
@@ -53,6 +62,7 @@ The terminal is your desktop, so it sits behind your windows. Press **Super+D** 
 | Click | Open an entry |
 | Right-click | Back to the main menu |
 | Type | Search |
+| Scroll over a knob, or click its left or right side | Turn it down or up |
 | Up / Down, Enter | Move and select |
 | Escape | Back |
 
@@ -75,6 +85,7 @@ There is no tracking. It goes online only to play radio, talk to GitHub when you
 - `robco.py`: window, drawing, basic pages and the minigame
 - `extras.py`: search, projects, holotapes, radio, info panel and effects
 - `tools/make_sounds.py`: generates the sounds
+- `tools/make_casing.py`: draws the casing (needs Pillow, takes about a minute)
 
 Run the tests, which also save a picture of every page:
 

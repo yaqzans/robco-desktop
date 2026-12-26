@@ -50,10 +50,10 @@ def set_bright(p):
 class Extras:
     def extras_init(self, live):
         self.live = live; self.entry = None; self.query = ''; self.files_cache = (0, []); self.indexing = self.scanning = False; self.info = {}; self.gits = {}; self.repos = None; self.tape = None; self.play = None; self.playing = None; self.radio_error = ''
-        self.media = []; self.vis = [0] * 24; self.mon = None; self.weather = ''; self.windows = []; self.dark = 0; self.band = None; self.warm = 0; self.glitch = 0; self.fold = 0; self.wave = [0.0] * 36; self.phase = 0; self.cpu = 0.0; self.stat = (0, 0); self.saver = None; self.seen = 0
+        self.media = []; self.vis = [0] * 24; self.mon = None; self.weather = ''; self.windows = []; self.dark = 0; self.band = None; self.warm = 0; self.glitch = 0; self.fold = 0; self.vol, self.lit = 50, 50; self.saver = None; self.seen = 0
         if live:
             Gst.init(None); Wnck.set_client_type(Wnck.ClientType.PAGER); self.warm = 14; GLib.timeout_add(40, self.warmup)
-            GLib.timeout_add_seconds(6, guard(self.ambient)); GLib.timeout_add(200, guard(self.animate)); GLib.timeout_add_seconds(1800, guard(lambda: (self.get_weather(), True)[1])); GLib.timeout_add_seconds(10, guard(self.idle)); self.get_weather()
+            GLib.timeout_add_seconds(6, guard(self.ambient)); self.poll_controls(); GLib.timeout_add_seconds(1800, guard(lambda: (self.get_weather(), True)[1])); GLib.timeout_add_seconds(10, guard(self.idle)); self.get_weather()
     def bg(self, fn, done, fail=None):
         def work():
             try: r = fn()
@@ -255,7 +255,7 @@ class Extras:
         threading.Thread(target=loop, args=(self.mon,), daemon=True).start()
     def set_vis(self, v):
         self.vis = [max(a, b - 1.2) for a, b in zip(v, self.vis)]
-        if self.page == self.radio: self.dirty(140 + 64 * self.cw, 84 + 5 * self.ch, 26 * self.cw, 10 * self.ch)
+        if self.page == self.radio: self.dirty(self.x0 + 64 * self.cw, self.y0 + 5 * self.ch, 26 * self.cw, 10 * self.ch)
         return False
     def stop_vis(self):
         if self.mon: self.mon.kill(); self.mon.wait(); self.mon = None; self.vis = [0] * 24
@@ -265,7 +265,7 @@ class Extras:
         def city(c): CFG['city'] = c.strip()[:40]; CFG.pop('geo', None); save_cfg(); self.weather = ''; self.get_weather(); self.redo()
         t = lambda k, n: Row(f'> {n:<28}[{"ON" if CFG[k] else "OFF"}]', lambda: put(k, not CFG[k]))
         b = lambda d: (set_bright(bright() + d), self.redo())
-        return self.head('Display') + [Row('Brightness  ' + '[' + '#' * (bright() // 5) + '.' * (20 - bright() // 5) + f'] {bright()}%'), Row('> Brighter', lambda: b(10)), Row('> Dimmer', lambda: b(-10)), Row(), Row(f'> {"Color":<28}[{"AMBER" if CFG["amber"] else "GREEN"}]', lambda: put('amber', not CFG['amber'])), t('flicker', 'Flicker and Glitches'), t('band', 'Rolling Band'), t('anim', 'Processor Graph'), t('saver', 'Screensaver (5 minutes)'), Row(), Row('> Preview Screensaver', lambda: self.show_saver()),
+        return self.head('Display') + [Row('Brightness  ' + '[' + '#' * (bright() // 5) + '.' * (20 - bright() // 5) + f'] {bright()}%'), Row('> Brighter', lambda: b(10)), Row('> Dimmer', lambda: b(-10)), Row(), Row(f'> {"Color":<28}[{"AMBER" if CFG["amber"] else "GREEN"}]', lambda: put('amber', not CFG['amber'])), t('flicker', 'Flicker and Glitches'), t('band', 'Rolling Band'), t('saver', 'Screensaver (5 minutes)'), Row(), Row('> Preview Screensaver', lambda: self.show_saver()),
             Row(f'> {"Weather City":<28}[{CFG["city"] or "NOT SET"}]', lambda: self.ask('City (blank turns weather off): ', city, CFG['city'])), Row('Setting a city looks up weather on open-meteo.com.')] + self.back()
     # ---- weather and info panel
     def get_weather(self):
@@ -296,20 +296,38 @@ class Extras:
         y = 5 + len(L); self.text(cr, x, y0 + y * self.ch, 'RUNNING:' if self.windows else 'RUNNING: none')
         for i, (xid, name) in enumerate(self.windows):
             t = '> ' + re.sub(r'[^\x20-\x7e]', '', name).strip()[:32]; self.hits.append(([(x, y0 + (y + 1 + i) * self.ch, t, 35 * self.cw)], lambda x=xid: self.show_window(x), t))
-    def signal(self, cr, x0, y0):
-        x = x0 + 66 * self.cw; lev = [min(4, max(0, round(2 - v * 2))) for v in self.wave]
-        self.text(cr, x, y0 + 17 * self.ch, f'PROCESSOR {self.cpu * 100:3.0f}%  ' + '|/-\\'[self.phase % 4])
-        for r in range(5): self.text(cr, x, y0 + (18 + r) * self.ch, ''.join('*' if l == r else '-' if r == 2 and i % 4 == 0 else ' ' for i, l in enumerate(lev)))
-    def animate(self):
-        if CFG['anim'] and self.page == self.main and self.shown >= self.total and not self.entry and not self.fold and len(self.windows) < 6 and not self.covered():
-            self.phase += 1
-            if self.phase % 10 == 1:
-                c = list(map(int, read('/proc/stat').split('\n')[0].split()[1:9])); now = (c[3] + c[4], sum(c)); self.cpu = max(0, 1 - (now[0] - self.stat[0]) / max(1, now[1] - self.stat[1])); self.stat = now
-            a = .25 + .75 * min(1, self.cpu * 1.5); beat = {0: .5, 1: -1, 2: 1, 3: -.4}.get(self.phase % 11, 0); self.wave = self.wave[1:] + [max(-1, min(1, a * beat + random.uniform(-.12, .12)))]
-            self.dirty(136 + 66 * self.cw, 84 + 17 * self.ch, 37 * self.cw, 6 * self.ch)
-        return True
+    # ---- working controls on the casing: volume knob, brightness knob, power switch
+    def controls(self, cr, w, h):
+        sx, sy = w / 1920, h / 1040; q = min(sx, sy)
+        for x, v in ((1420, self.vol), (1580, self.lit)):
+            a = math.radians(135 + 270 * max(0, min(100, v)) / 100); cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            for o, c, t in ((1, (1, 1, 1, .5), 3), (0, (.55, .08, .06, 1), 3.4)): cr.set_source_rgba(*c); cr.set_line_width(t * q); cr.move_to(x * sx + math.cos(a) * 4 * q, 1001 * sy + o + math.sin(a) * 4 * q); cr.line_to(x * sx + math.cos(a) * 12 * q, 1001 * sy + o + math.sin(a) * 12 * q); cr.stroke()
+        c = self.color()
+        for rad, al in ((15, .10), (10, .22), (5.5, 1)): cr.new_path(); cr.arc(1810 * sx, 1001 * sy, rad * q, 0, 7); cr.set_source_rgba(*c, al); cr.fill()
+    def control_at(self, e):
+        if not self.case: return None
+        x, y = e.x * 1920 / self.case[0], e.y * 1040 / self.case[1]
+        if not 975 <= y <= 1030: return None
+        return 'volume' if abs(x - 1420) < 28 else 'bright' if abs(x - 1580) < 28 else 'power' if 1670 <= x <= 1718 else None
+    def turn(self, which, step):
+        if which == 'volume': self.set_volume(self.vol + step)
+        else: set_bright(self.lit + step); self.lit = bright()
+        sound('hover', .03); self.redo() if self.page in (self.sounds, self.display) else self.area.queue_draw()
+    def press_control(self, e):
+        c = self.control_at(e)
+        if c == 'power': sound('select'); self.go(self.power)
+        elif c: self.turn(c, 10 if e.x * 1920 / self.case[0] >= (1420 if c == 'volume' else 1580) else -10)
+        return bool(c)
+    def on_scroll(self, w, e):
+        c = self.control_at(e); s = {Gdk.ScrollDirection.UP: 5, Gdk.ScrollDirection.DOWN: -5}.get(e.direction)
+        if c in ('volume', 'bright') and s: self.turn(c, s)
+    def set_volume(self, v): self.vol = max(0, min(100, v)); out('pactl', 'set-sink-volume', '@DEFAULT_SINK@', f'{self.vol}%')
+    def poll_controls(self):
+        def load(): m = re.search(r'(\d+)%', out('pactl', 'get-sink-volume', '@DEFAULT_SINK@')); return (int(m[1]) if m else 0, bright())
+        def done(v):
+            if v != (self.vol, self.lit): self.vol, self.lit = v; self.area.queue_draw()
+        self.bg(load, done)
     def extra_draw(self, cr, x0, y0):
-        if self.page == self.main and CFG['anim'] and len(self.windows) < 6: self.signal(cr, x0, y0)
         if self.page == self.radio:
             x = x0 + 64 * self.cw
             for r in range(8): self.text(cr, x, y0 + (5 + r) * self.ch, ''.join('#' if v >= 8 - r - .5 else ' ' for v in self.vis))
@@ -413,6 +431,7 @@ class Extras:
         if self.page == self.main: self.scan_windows()
     def extras_refresh(self):
         if self.covered(): return
+        self.poll_controls()
         if self.page == self.main: self.scan_windows(); self.upd = updating(); self.area.queue_draw()
         elif self.page == self.radio: self.poll_media()
     def key_extra(self, e, k):

@@ -21,10 +21,10 @@ def run(r, shot):
         for a, v in dict(band=None, dark=0, warm=0, blink=False, glitch=0, fold=0).items(): setattr(r, a, k.get(a, v))
         s = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1920, 1040); r.paint(cairo.Context(s), 1920, 1040); s.flush(); return bytes(s.get_data())
     r.go(r.files); r.shown = 10**9; base = pix(); at = lambda b, x, y: b[(y * 1920 + x) * 4:(y * 1920 + x) * 4 + 4]
-    case = [(x, y) for x in range(0, 1920, 7) for y in list(range(0, 34, 3)) + list(range(1002, 1040, 3))] + [(x, y) for x in list(range(0, 52, 3)) + list(range(1870, 1920, 3)) for y in range(0, 1040, 7)]
-    for k in (dict(dark=4), dict(warm=14), dict(glitch=4), dict(fold=4), dict(fold=9), dict(band=60.0), dict(band=500.0), dict(band=960.0)):
+    case = [(x, y) for x in range(0, 1920, 7) for y in list(range(0, 34, 3)) + list(range(976, 1040, 3))] + [(x, y) for x in list(range(0, 52, 3)) + list(range(1870, 1920, 3)) for y in range(0, 1040, 7)]
+    for k in (dict(dark=4), dict(warm=14), dict(glitch=4), dict(fold=4), dict(fold=9), dict(band=60.0), dict(band=500.0), dict(band=860.0)):
         b = pix(**k); assert b != base, k; bad = [p for p in case if at(b, *p) != at(base, *p)]; assert not bad, (k, bad[:3])
-    r.wave = [__import__('math').sin(i / 2) for i in range(36)]; r.windows = [(1, 'Claude Code'), (2, 'Brave')]; r.go(r.main); shot('worn'); r.glitch = 4; shot('glitch'); r.glitch = 0; r.windows = []
+    r.windows = [(1, 'Claude Code'), (2, 'Brave')]; r.go(r.main); shot('main2'); r.glitch = 4; shot('glitch'); r.glitch = 0; r.windows = []
     # mouse mapping must undo the curve everywhere, including corners
     def fwd(x, y, w=1920, h=1040): k = r.__class__.warp.__globals__['CURVE']; cx, cy = w / 2, h / 2; x2 = cx + (x - cx) * (1 - k * ((y - cy) / cy) ** 2); return x2, cy + (y - cy) * (1 - k * ((x2 - cx) / cx) ** 2)
     for x in range(100, 1850, 50):
@@ -32,6 +32,18 @@ def run(r, shot):
     r.go(r.main); r.shown = 10**9; pix()
     for i, h in enumerate(r.hits):
         for x, y, t, wd in h[0]: px, py = fwd(x + 8, y + 16); assert r.at(N(x=px, y=py)) == i
+    # knobs and switch
+    got = []; extras.out = lambda *a: got.append(a) or ''; extras.set_bright = lambda p: got.append(('bright', p)); r.vol, r.lit = 50, 50; old = extras.bright; extras.bright = lambda: 60
+    P = lambda x, y=1001, **k: N(x=x, y=y, button=1, type=Gdk.EventType.BUTTON_PRESS, **k)
+    r.on_click(None, P(1430)); assert r.vol == 60; r.on_click(None, P(1410)); assert r.vol == 50; r.on_click(None, P(1590)); assert ('bright', 60) in got
+    r.on_scroll(None, P(1420, direction=Gdk.ScrollDirection.UP)); assert r.vol == 55; r.on_click(None, P(1694)); assert r.page == r.power; extras.bright = old
+    # every entry must stay on the glass at common screen sizes
+    for w, h in ((1366, 728), (1600, 860), (1920, 1040), (2560, 1400)):
+        for pg, a in ((r.main, ()), (r.programs, (0,)), (r.sounds, ()), (r.display, ()), (r.todo, ())):
+            r.go(pg, *a); r.shown = 10**9; s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); r.paint(cairo.Context(s), w, h)
+            for seg in r.hits:
+                for x, y, t, wd in seg[0]: assert x > 88 * w / 1920 and x + (wd or 0) < w * (1 - 88 / 1920) and y + r.ch < h * (1 - 98 / 1040), (w, h, seg[2])
+    r.go(r.files); r.shown = 10**9
     # a partial redraw must look exactly like a full one
     full = pix(); s = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1920, 1040); r.paint(cairo.Context(s), 1920, 1040)
     for box in ((100, 60, 300, 90), (1500, 620, 380, 240), (0, 900, 500, 140), (701, 333, 57, 61)): c = cairo.Context(s); c.rectangle(*box); c.clip(); r.paint(c, 1920, 1040)

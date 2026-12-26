@@ -1,0 +1,89 @@
+# RobCo Desktop
+
+A Fallout-style terminal that replaces your Linux desktop. It looks like an old RobCo monitor, but it works: open apps, search files, manage projects, write notes, play radio and hack a terminal, with the mouse or the keyboard.
+
+![Main screen](screenshots/main.png)
+
+| Hacking minigame | Radio |
+|---|---|
+| ![Hacking](screenshots/hack.png) | ![Radio](screenshots/radio.png) |
+
+| Amber mode | Sound settings |
+|---|---|
+| ![Amber](screenshots/amber.png) | ![Sound settings](screenshots/sounds.png) |
+
+## Features
+
+- **Search:** start typing to find apps, projects, files and pages.
+- **Projects:** lists `~/Projects` with git status. Open Claude Code in a project, start a new one, or download one from GitHub.
+- **Holotapes:** notes and a to-do list, saved as plain text in `~/Documents/Holotapes`.
+- **Radio:** internet stations, controls for Spotify and other players, and a live visualizer.
+- **Hacking minigame:** guess the password in four tries. Matching brackets remove duds or restore your attempts.
+- **Info panel:** time, battery, processor load and open windows. Weather is optional.
+- **Old monitor feel:** curved glass, scanlines, flicker, startup text, switch-off effect, screensaver, and green or amber text.
+- **Sounds:** generated from scratch, with separate volume and on/off switches.
+
+## Requirements
+
+Made on Linux Mint 22 with Cinnamon on X11. Other X11 desktops may work but haven't been tested. Wayland isn't supported.
+
+```bash
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-wnck-3.0 \
+  gir1.2-gstreamer-1.0 gstreamer1.0-plugins-good gstreamer1.0-pulseaudio pulseaudio-utils curl git
+```
+
+Optional: [Claude Code](https://code.claude.com/docs/en/setup), [GitHub CLI](https://cli.github.com) and Spotify. The command line entries use `gnome-terminal`.
+
+## Install
+
+Download this repository, open a terminal in its folder and run:
+
+```bash
+./install.sh
+```
+
+It installs for your user only and doesn't need sudo. It also downloads two fonts (Fixedsys Excelsior and VT323), hides normal desktop icons, and starts the terminal at login.
+
+## Use
+
+The terminal is your desktop, so it sits behind your windows. Press **Super+D** (Windows key + D) to show it.
+
+| Input | Action |
+|---|---|
+| Click | Open an entry |
+| Right-click | Back to the main menu |
+| Type | Search |
+| Up / Down, Enter | Move and select |
+| Escape | Back |
+
+Color, brightness, effects, screensaver and weather are on the **Display** page. Radio stations are listed near the top of `extras.py`.
+
+## Uninstall
+
+```bash
+./uninstall.sh
+```
+
+This brings your desktop icons back. Your holotapes and projects are kept.
+
+## Privacy
+
+There is no tracking. It goes online only to play radio, talk to GitHub when you use those entries, and look up weather if you enter a city, which is sent to [Open-Meteo](https://open-meteo.com).
+
+## Development
+
+- `robco.py`: window, drawing, basic pages and the minigame
+- `extras.py`: search, projects, holotapes, radio, info panel and effects
+- `tools/make_sounds.py`: generates the sounds
+
+Run the tests, which also save a picture of every page:
+
+```bash
+mkdir -p /tmp/shots && python3 robco.py --shots /tmp/shots
+```
+
+If it crashes, it restarts itself and logs the reason in `~/.local/share/robco/error.log`.
+
+## Disclaimer
+
+An unofficial fan project, not affiliated with or endorsed by Bethesda. Fallout and RobCo belong to their owners. It contains no files from the games.

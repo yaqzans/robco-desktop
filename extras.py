@@ -1,5 +1,5 @@
 """Search, projects, holotapes, radio, info panel and screen effects for robco.py. Helpers arrive through bind()."""
-import ast, json, math, operator, os, random, re, shutil, struct, subprocess, threading, time, traceback, urllib.parse, urllib.request
+import ast, ctypes, json, math, operator, os, random, re, shutil, struct, subprocess, threading, time, traceback, urllib.parse, urllib.request
 import gi
 gi.require_version('Gst', '1.0'); gi.require_version('Wnck', '3.0')
 from gi.repository import Gdk, Gio, GLib, Gst, Gtk, Wnck
@@ -72,10 +72,10 @@ PARTS = {'lamps': (64, 226), **{f'key{i}': (x - 44, x + 44) for i, x in enumerat
 class Extras:
     def extras_init(self, live):
         self.live = live; self.entry = None; self.query = ''; self.files_cache = (0, []); self.indexing = self.scanning = False; self.info = {}; self.gits = {}; self.repos = None; self.tape = None; self.play = None; self.playing = None; self.radio_error = ''
-        self.media = []; self.vis = [0] * 24; self.mon = None; self.weather = ''; self.windows = []; self.dark = 0; self.band = None; self.warm = 0; self.glitch = 0; self.fold = 0; self.vol, self.lit = 50, 50; self.saver = None; self.seen = 0; self.slip = 0; self.ghost = None; self.ghost_a = 0; self.trail = []; self.banner = None; self.shift = 0; self.needle = {'volume': 50, 'bright': 50}; self.push = set(); self.want = {}; self.wake = None; self.turning = False; self.drag = None; self.touched = 0; self.readout = None; self.over = self.down = None; self.lamps = [False] * 3; self.power = (None, ''); self.moved = (0, 0); self.beat = 0; self.tube = 0; self.hitlog = []; self.station = 0; self.look = None
+        self.media = []; self.vis = [0] * 24; self.mon = None; self.weather = ''; self.windows = []; self.dark = 0; self.band = None; self.warm = 0; self.glitch = 0; self.fold = 0; self.vol, self.lit = 50, 50; self.saver = None; self.seen = 0; self.slip = 0; self.ghost = None; self.ghost_a = 0; self.trail = []; self.banner = None; self.shift = 0; self.needle = {'volume': 50, 'bright': 50}; self.push = set(); self.want = {}; self.wake = None; self.turning = False; self.drag = None; self.touched = 0; self.readout = None; self.over = self.down = None; self.lamps = [False] * 3; self.power = (None, ''); self.moved = (0, 0); self.beat = 0; self.tube = 0; self.hitlog = []; self.station = 0; self.look = None; self.fx = None
         if live:
             Gst.init(None); Wnck.set_client_type(Wnck.ClientType.PAGER); self.warm = 14; GLib.timeout_add(40, self.warmup)
-            GLib.timeout_add_seconds(6, guard(self.ambient)); self.poll_controls(); GLib.timeout_add(250, guard(self.run_lamps)); GLib.timeout_add_seconds(1800, guard(lambda: (self.get_weather(), True)[1])); GLib.timeout_add_seconds(10, guard(self.idle)); self.get_weather()
+            GLib.timeout_add_seconds(5, guard(self.ambient)); self.poll_controls(); GLib.timeout_add(250, guard(self.run_lamps)); GLib.timeout_add_seconds(1800, guard(lambda: (self.get_weather(), True)[1])); GLib.timeout_add_seconds(10, guard(self.idle)); self.get_weather()
     def bg(self, fn, done, fail=None):
         def work():
             try: r = fn()
@@ -368,7 +368,7 @@ class Extras:
         "hit bare metal: the picture jumps, as it should"
         sound('thump', .1); self.hitlog = [t for t in self.hitlog if time.time() - t < 4] + [time.time()]
         if len(self.hitlog) == 5: self.hitlog = []; self.tell('Percussive maintenance successful.', stay=5)
-        if self.live and not self.fold: self.shift += 1; self.slip = .8; self.ghost = None; GLib.timeout_add(40, self.settle, self.shift, time.time()); self.jolt(4)
+        if self.live and not self.fold: self.shift += 1; self.slip = .8; self.ghost = None; GLib.timeout_add(40, self.settle, self.shift, time.time()); self.jolt(4); random.random() < .6 and self.fault(random.choice(('static', 'roll', 'tear', 'garble')))
     def use(self, c):
         "press a part of the deck"
         self.down = c; self.deck(c)
@@ -510,8 +510,9 @@ class Extras:
     def ambient(self):
         if self.covered() or self.fold or self.saver: return True
         c = random.random()
-        if CFG['band'] and c < .45: self.start_band()
-        elif CFG['flicker'] and c < .62: self.jolt(3)
+        if CFG['band'] and c < .20: self.start_band()
+        elif c < .55: self.fault()
+        elif CFG['flicker'] and c < .68: self.jolt(4)
         elif CFG['flicker'] and c < .85 and self.dark <= 0: self.dark = 2; GLib.timeout_add(45, self.unflick)
         return True
     def collapse(self, then):
@@ -525,14 +526,42 @@ class Extras:
             if self.fold > 60: self.fold = 0; self.warm = 14; GLib.timeout_add(40, self.warmup); self.go(self.main); return False
             return True
         sound('select'); GLib.timeout_add(40, step)
-    def paint(self, cr, w, h):
-        if self.glitch <= 0: self.paint_all(cr, w, h); return
-        cr.push_group(); self.paint_all(cr, w, h); p = cr.pop_group(); cr.set_source(p); cr.paint(); cr.save(); self.glass(cr, w, h, 16); cr.clip(); y = 0
-        while y < h:
-            n = random.randint(18, 150); o = random.choice((0, 0, 3, -4, 8, -12)) * min(1, self.glitch / 3)
-            if o: cr.save(); cr.rectangle(0, y, w, n); cr.clip(); cr.translate(o, 0); cr.set_source(p); cr.paint(); cr.restore()
-            y += n
-        cr.restore()
+    def paint(self, cr, w, h): self.paint_all(cr, w, h)
+    # picture faults: name -> (seconds, how often)
+    FAULTS = dict(wobble=(.7, 12), tear=(.45, 12), static=(.6, 11), garble=(.35, 9), ghost=(.8, 7), surge=(.4, 7), roll=(.9, 4))
+    def fault(self, kind=None):
+        if not CFG['flicker'] or not self.live or self.fx or self.fold or self.covered(): return
+        kind = kind or random.choices(list(self.FAULTS), [w for _, w in self.FAULTS.values()])[0]; self.fx = (kind, time.time(), self.FAULTS[kind][0], random.random()); GLib.timeout_add(40, guard(self.run_fault))
+    def run_fault(self):
+        if self.fx and time.time() - self.fx[1] >= self.fx[2]: self.fx = None
+        self.garble = .10 if self.fx and self.fx[0] == 'garble' else 0; self.area.queue_draw(); return self.fx is not None
+    def distort(self, w, h):
+        "how the picture is bent out of shape right now: (row shifts, row brightness, row static, roll, double image), or None when it is steady"
+        if not (self.slip or self.glitch > 0 or self.fx): return None
+        off = [0.0] * h; gain = bytearray(b'\x80') * h; noise = bytearray(h); roll = ghost = 0; sl = self.slip; q = h / 1040
+        if sl: off = [-70 * sl * math.exp(-y / (h * .22)) * math.sin(y / 45 + sl * 14) for y in range(h)]
+        if self.glitch > 0:
+            y = 0
+            while y < h:
+                n = random.randint(18, 150); o = random.choice((0, 0, 3, -4, 8, -12, 20)) * min(1, self.glitch / 3)
+                if o: off[y:y+n] = [v + o for v in off[y:y+n]]
+                y += n
+        if self.fx:
+            kind, t0, dur, z = self.fx; t = min(1, (time.time() - t0) / dur); e = math.sin(math.pi * t)
+            if kind == 'wobble': off = [v + 11 * e * math.sin(y / (30 * q) + t * 26) for y, v in enumerate(off)]
+            elif kind == 'tear':
+                c = int(h * (.12 + .7 * z)); n = int(90 * q)
+                for y in range(c, min(h, c + n)): off[y] += (46 if z > .5 else -46) * e * (1 - (y - c) / n) + random.uniform(-3, 3); noise[y] = int(70 * e)
+            elif kind == 'static':
+                c = int(h * (1.3 * t - .15)); n = int(150 * q)
+                for y in range(h): a = max(0, 1 - abs(y - c) / n); noise[y] = int(26 * e + 200 * a * a); off[y] += random.uniform(-9, 9) * a
+            elif kind == 'garble': noise = bytearray([int(34 * e)]) * h
+            elif kind == 'ghost': ghost = int(26 * e); off = [v + 5 * e for v in off]
+            elif kind == 'surge': gain = bytearray([int(128 + 95 * e)]) * h; off = [v * 1 + (y - h / 2) * .012 * e for y, v in enumerate(off)]
+            elif kind == 'roll':
+                roll = int(h * t * t * (3 - 2 * t)) % h; off = [v + 16 * e * math.sin(y / (120 * q)) for y, v in enumerate(off)]
+                for y in range(max(0, h - roll - int(40 * q)), min(h, h - roll + int(40 * q))): gain[y] = 20   # the dark bar between two frames
+        return (ctypes.c_int * h)(*(int(v * 256 * w / 1920) for v in off)), (ctypes.c_uint8 * h)(*gain), (ctypes.c_uint8 * h)(*noise), roll, ghost
     def warmup(self): self.warm -= 1; self.area.queue_draw(); return self.warm > 0
     def covered(self): w = Wnck.Screen.get_default().get_active_window(); return bool(w and not w.is_minimized() and (w.is_maximized() or w.is_fullscreen()))
     def start_band(self):

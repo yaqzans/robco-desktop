@@ -1,4 +1,4 @@
-import os, tempfile, extras
+import os, tempfile, time, extras
 from types import SimpleNamespace as N
 from gi.repository import Gdk
 def run(r, shot):
@@ -30,7 +30,7 @@ def run(r, shot):
     for q, a in (('12*7', '84'), ('(2+3)^2', '25'), ('10/4', '2.5'), ('-3 + 1', '-2'), ('1/0', None), ('9^9^9', None), ('2024', None), ('()', None), ('1.2.3+1', None), ('5+', None), ('((((1', None)): assert extras.calc(q) == a, (q, extras.calc(q))
     for q, a in (('timer 10 tea', (600, 'tea')), ('timer 90s', (90, '')), ('timer 2 hours nap', (7200, 'nap')), ('timer 5 stew', (300, 'stew')), ('timer 0', None), ('timer', None), ('timers 5', None)): assert notices.parse_timer(q) == a, (q, notices.parse_timer(q))
     r.set_query('12*7'); shot('_'); assert '84' in r.hits[0][2] and 'Search the web' in r.hits[-1][2], r.hits
-    r.set_query('timer 10 tea'); r.shown = 10**9; click('Start timer'); assert r.page == r.main and len(r.timers) == 1; shot('timer'); r.timers[0] = (0, 'tea'); r.queue = []; assert not r.run_timers() and 'tea' in r.queue[0][0]; r.queue = []
+    r.set_query('timer 10 tea'); r.shown = 10**9; click('Start timer'); assert r.page == r.main and len(r.timers) == 1; shot('timer'); r.timers[0] = (0, 'tea'); r.queue = []; pop = []; real = notices.spawn; notices.spawn = lambda *a: pop.append(a); assert not r.run_timers() and 'tea' in r.queue[0][0] and pop[0][0] == 'notify-send'; notices.spawn = real   # no real popup; r.queue = []
     # hacking levels
     for i, (n, xp, w) in enumerate(r.newgame.__func__.__globals__['LEVELS']):
         w = w.split(); assert len(set(map(len, w))) == 1 and len(set(w)) == len(w) >= 10, n
@@ -41,13 +41,18 @@ def run(r, shot):
     r.media = [dict(id='x', name='Spotify', status='Playing', title='Blue Moon', artist='Frank Sinatra')]; r.vis = [abs(12 - i) % 9 for i in range(24)]; r.playing = [0, 'On air']; r.go(r.radio); shot('radio'); r.playing = None
     r.go(r.display); shot('display'); extras.CFG['amber'] = True; r.recolor(); r.go(r.main); shot('amber'); extras.CFG['amber'] = False; r.recolor()
     import cairo
+    LIB = r.__class__.warp.__globals__['LIB']; print('fast drawing:', bool(LIB))
     def pix(**k):
-        for a, v in dict(band=None, dark=0, warm=0, blink=False, glitch=0, fold=0, slip=0, ghost=None, ghost_a=.6, trail=[]).items(): setattr(r, a, k.get(a, v))
+        for a, v in dict(band=None, dark=0, warm=0, blink=False, glitch=0, fold=0, slip=0, fx=None, garble=0, ghost=None, ghost_a=.6, trail=[]).items(): setattr(r, a, k.get(a, v))
         s = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1920, 1040); r.paint(cairo.Context(s), 1920, 1040); s.flush(); return bytes(s.get_data())
     r.go(r.main); r.shown = 10**9; pix(); ghost = cairo.ImageSurface(cairo.FORMAT_RGB24, 1920, 1040); c = cairo.Context(ghost); c.set_source_surface(r.canvas, 0, 0); c.paint(); r.go(r.files); r.shown = 10**9; base = pix(); at = lambda b, x, y: b[(y * 1920 + x) * 4:(y * 1920 + x) * 4 + 4]
     case = [(x, y) for x in range(0, 1920, 7) for y in list(range(0, 34, 3)) + list(range(976, 1040, 3))] + [(x, y) for x in list(range(0, 52, 3)) + list(range(1870, 1920, 3)) for y in range(0, 1040, 7)]
-    for k in (dict(dark=4), dict(warm=14), dict(glitch=4), dict(fold=4), dict(fold=9), dict(slip=1), dict(slip=.5), dict(slip=.2), dict(ghost=ghost), dict(trail=[[150, 300, 400, 5]]), dict(band=60.0), dict(band=500.0), dict(band=860.0)):
+    for k in (dict(dark=4), dict(warm=14), dict(glitch=4), dict(fold=4), dict(fold=9), dict(slip=1), dict(slip=.5), dict(slip=.2), dict(ghost=ghost), dict(trail=[[150, 300, 400, 5]]), *[dict(fx=(f, time.time() - d * .45, d, .3)) for f, (d, _) in r.FAULTS.items() if f != 'garble' and (LIB or f in ('wobble', 'tear'))], dict(garble=.1), dict(band=60.0), dict(band=500.0), dict(band=860.0)):
         b = pix(**k); assert b != base, k; bad = [p for p in case if at(b, *p) != at(base, *p)]; assert not bad, (k, bad[:3])
+    if LIB:   # the fast and the slow way must draw the same picture
+        r.__class__.warp.__globals__['LIB'] = None; slow = pix(); r.__class__.warp.__globals__['LIB'] = LIB; d = [abs(a - b) for a, b in zip(base[1::4], slow[1::4])]; print(f'fast and slow differ by {sum(d) / len(d):.2f} of 255 on average'); assert sum(d) / len(d) < 1.5
+    for f, (d, _) in r.FAULTS.items(): r.fx = (f, time.time() - d * .45, d, .3); r.garble = .1 if f == 'garble' else 0; shot('fault_' + f)
+    r.fx = None; r.garble = 0
     r.windows = [(1, 'Claude Code'), (2, 'Brave')]; r.go(r.main); shot('main2'); r.glitch = 4; shot('glitch'); r.glitch = 0; r.windows = []
     # mouse mapping must undo the curve everywhere, including corners
     def fwd(x, y, w=1920, h=1040): k = r.__class__.warp.__globals__['CURVE']; cx, cy = w / 2, h / 2; x2 = cx + (x - cx) * (1 - k * ((y - cy) / cy) ** 2); return x2, cy + (y - cy) * (1 - k * ((x2 - cx) / cx) ** 2)

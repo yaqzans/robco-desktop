@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Fallout-style terminal desktop. Mouse: click entries. Keys: arrows, Enter, Backspace."""
-import json, math, os, random, re, shutil, subprocess, sys, time, traceback
+import ctypes, json, math, os, random, re, shutil, subprocess, sys, time, traceback
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('PangoCairo', '1.0')
 from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Gio, Pango, PangoCairo
@@ -18,6 +18,8 @@ try:
         CFG.update({k: v for k, v in _c.items() if k in CFG and type(v) is type(CFG[k])}); CFG['volume'] = max(0, min(100, CFG['volume'])); CFG['xp'] = max(0, CFG['xp'])
         if isinstance(_c.get('geo'), list) and len(_c['geo']) == 2: CFG['geo'] = _c['geo']
 except (OSError, ValueError): pass
+try: LIB = ctypes.CDLL(os.path.join(HERE, 'warp.so')); LIB.warp.restype = None; LIB.warp.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_int] * 7 + [ctypes.c_float] + [ctypes.c_void_p] * 3 + [ctypes.c_int] * 2 + [ctypes.c_uint32] * 2
+except (OSError, AttributeError): LIB = None
 def guard(fn):
     "timer wrapper: log an error and keep the timer alive (it retries on the next tick)"
     def run(*a):
@@ -68,7 +70,7 @@ for _m in (extras, quests, notices): _m.bind(globals())
 
 class Robco(notices.Notices, quests.Quests, extras.Extras, Gtk.Window):
     def __init__(self, live=True):
-        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.level = 1; self.clip = None; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.box = None; self.cw, self.ch = 16, 32; self.px = 32; self.x0, self.y0, self.M = 140, 84, 40; self.canvas = None; self.extras_init(live); self.recolor_quiet()
+        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.level = 1; self.clip = None; self.garble = 0; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.box = None; self.cw, self.ch = 16, 32; self.px = 32; self.x0, self.y0, self.M = 140, 84, 40; self.canvas = None; self.extras_init(live); self.recolor_quiet()
         self.area = Gtk.DrawingArea(); self.add(self.area); self.area.connect('draw', lambda w, cr: self.paint(cr, w.get_allocated_width(), w.get_allocated_height()))
         if live:
             self.set_type_hint(Gdk.WindowTypeHint.DESKTOP); self.set_decorated(False); self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True); self.set_keep_below(True); self.stick()
@@ -97,7 +99,7 @@ class Robco(notices.Notices, quests.Quests, extras.Extras, Gtk.Window):
     def redo(self): self.rows = self.build_rows(); self.shown = self.total = sum(len(r.text) + 1 for r in self.rows); self.area.queue_draw()
     def typing(self, job):
         if job != self.job: return False
-        self.shown += 9 if self.page == self.boot else 42; self.area.queue_draw()
+        self.shown += 9 if self.page == self.boot else 90; self.area.queue_draw()
         if self.shown < self.total:
             if self.page == self.boot: sound('type', .62)
             return True
@@ -204,6 +206,7 @@ class Robco(notices.Notices, quests.Quests, extras.Extras, Gtk.Window):
         a = Pango.AttrList(); a.insert(Pango.attr_font_features_new('liga=0, calt=0')); l.set_attributes(a); l.set_text(s, -1); return l
     def text(self, cr, x, y, s, inv=False, width=None):
         if self.clip and (y > self.clip[3] or y + (s.count('\n') + 1) * self.ch < self.clip[1] or x > self.clip[2]): return
+        if self.garble: s = ''.join(random.choice('#%&@$?/\\=+*0123456789ABCDEF') if c > ' ' and random.random() < self.garble else c for c in s)
         l = self.layout(cr, s)
         if inv:
             cr.set_source_rgba(*G, .9); cr.rectangle(x - 4, y, (width or len(s) * self.cw) + 8, self.ch); cr.fill(); cr.set_source_rgb(.06 * (G[0] > .5), .07, .02); cr.move_to(x, y); PangoCairo.show_layout(cr, l); return
@@ -219,21 +222,24 @@ class Robco(notices.Notices, quests.Quests, extras.Extras, Gtk.Window):
     def unwarp(self, x, y, w, h):
         cx, cy = w / 2, h / 2; ys = cy + (y - cy) / (1 - CURVE * ((x - cx) / cx) ** 2); return cx + (x - cx) / (1 - CURVE * ((ys - cy) / cy) ** 2), ys
     def warp(self, cr, w, h, box):
-        cx, cy = w / 2, h / 2; x1, y1, x2, y2 = box; sl = self.slip; dy = round(34 * sl * math.cos(sl * 9)); t = cairo.Context(self.mid); t.set_operator(cairo.OPERATOR_SOURCE)
+        "canvas -> curved glass. warp.so also lays the casing on top; without it cairo does the same work, slower"
+        x1, y1, x2, y2 = box; D = self.distort(w, h); src, over = self.canvas, self.case[3]; self.mid.flush()
+        if LIB:
+            buf = lambda s: (ctypes.c_uint32 * (s.get_stride() // 4 * h)).from_buffer(s.get_data()); off, gain, noise, roll, ghost = D or (None, None, None, 0, 0)
+            LIB.warp(buf(src), buf(over), buf(self.mid), src.get_stride() // 4, w, h, x1, y1, x2, y2, CURVE, off, gain, noise, roll, ghost, sum(int(255 * v) << k for v, k in zip(G, (16, 8, 0))), random.getrandbits(31))
+            self.mid.mark_dirty(); cr.set_source_surface(self.mid, 0, 0); cr.rectangle(x1, y1, x2 - x1, y2 - y1); cr.fill(); return
+        cx, cy = w / 2, h / 2; t = cairo.Context(self.mid); t.set_operator(cairo.OPERATOR_SOURCE)
         for y in range(max(0, int(y1) - self.M) // 4 * 4, min(h, int(y2) + self.M), 4):
-            dx = 70 * sl * math.exp(-y / (h * .22)) * math.sin(y / 45 + sl * 14) if sl else 0; k = 1 - CURVE * ((y + 2 - cy) / cy) ** 2; p = cairo.SurfacePattern(self.canvas); p.set_extend(cairo.EXTEND_PAD); p.set_filter(cairo.FILTER_BILINEAR); p.set_matrix(cairo.Matrix(1 / k, 0, 0, 1, cx - cx / k - dx, -dy)); t.set_source(p); t.rectangle(x1 - 2, y, x2 - x1 + 4, 4); t.fill()
+            dx = -D[0][y] / 256 if D else 0; k = 1 - CURVE * ((y + 2 - cy) / cy) ** 2; p = cairo.SurfacePattern(src); p.set_extend(cairo.EXTEND_PAD); p.set_filter(cairo.FILTER_BILINEAR); p.set_matrix(cairo.Matrix(1 / k, 0, 0, 1, cx - cx / k - dx, 0)); t.set_source(p); t.rectangle(x1 - 2, y, x2 - x1 + 4, 4); t.fill()
         for x in range(max(0, int(x1)) // 4 * 4, min(w, int(x2) + 1), 4):
             k = 1 - CURVE * ((x + 2 - cx) / cx) ** 2; p = cairo.SurfacePattern(self.mid); p.set_extend(cairo.EXTEND_PAD); p.set_filter(cairo.FILTER_BILINEAR); p.set_matrix(cairo.Matrix(1, 0, 0, 1 / k, 0, cy - cy / k)); cr.set_source(p); cr.rectangle(x, y1, 4, y2 - y1); cr.fill()
+        cr.set_source_surface(over, 0, 0); cr.paint()
     def dirty(self, x, y, w, h): self.area.queue_draw_area(int(x) - self.M, int(y) - self.M, int(w) + 2 * self.M, int(h) + 2 * self.M)
     def build(self, w, h):
         bg = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h); c = cairo.Context(bg); g = cairo.RadialGradient(w/2, h/2, 0, w/2, h/2, w*.58); g.add_color_stop_rgb(0, .02 + G[0] * .12 * (G[0] > .5), .17 * (G[1] if G[1] > .9 else .55), .08 * (G[1] > .9) + .02); g.add_color_stop_rgb(1, .005 + .04 * (G[0] > .5), .05 * (G[1] if G[1] > .9 else .5), .015); c.set_source(g); c.paint()
         ov = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); c = cairo.Context(ov); c.set_source_rgba(0, 0, 0, .24)
         for y in range(0, h, 4): c.rectangle(0, y, w, 2)
         c.fill(); g = cairo.RadialGradient(w/2, h/2, h*.5, w/2, h/2, w*.6); g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, .5); c.set_source(g); c.paint()
-        c.save(); self.glass(c, w, h, 14); c.clip()   # soft room light on the glass: a tall smudge at the upper right and a faint band along the top
-        for x, y, rx, ry, a in ((.735, .27, .075, .30, .20), (.735, .20, .045, .16, .16), (.42, .115, .40, .085, .10)):
-            c.save(); c.translate(w * x, h * y); c.scale(w * rx, h * ry); g = cairo.RadialGradient(0, 0, 0, 0, 0, 1); [g.add_color_stop_rgba(q, *((1, .84, .55) if G[0] > .5 else (.62, 1, .85)), a * (1 - q * q) ** 2) for q in (0, .2, .4, .6, .8, 1)]; c.set_source(g); c.arc(0, 0, 1, 0, 7); c.fill(); c.restore()
-        c.restore()
         for i in range(26): self.glass(c, w, h, i); c.set_source_rgba(0, 0, 0, .34 * (1 - i / 26) ** 1.5); c.set_line_width(2.2); c.stroke()
         self.glass(c, w, h, 5); c.set_source_rgba(.75, 1, .85, .07); c.set_line_width(2); c.stroke()
         case = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); k = cairo.Context(case); k.set_source_rgb(.62, .64, .66); k.paint()
@@ -276,7 +282,7 @@ class Robco(notices.Notices, quests.Quests, extras.Extras, Gtk.Window):
         self.draw_readout(cr, x0, yb)
         self.cur = (int(pr[0]) - 2, int(pr[1]), int(self.cw) + 6, int(self.ch))
         if self.blink: cr.set_source_rgba(*G, .92); cr.rectangle(pr[0] + 1, pr[1] + 3, self.cw, self.ch - 6); cr.fill()
-        self.draw_ghost(cr); self.clip = None; cr = out_cr; self.canvas.flush(); self.warp(cr, w, h, box); cr.set_source_surface(self.case[3], 0, 0); cr.paint(); self.controls(cr, w, h); self.effects(cr, w, h)
+        self.draw_ghost(cr); self.clip = None; cr = out_cr; self.canvas.flush(); self.warp(cr, w, h, box); self.controls(cr, w, h); self.effects(cr, w, h)
     # ---- input
     def at(self, e):
         if not self.case: return None

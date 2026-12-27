@@ -20,9 +20,9 @@ A Fallout-style terminal that replaces your Linux desktop. It looks like an old 
 |---|---|
 | ![Search](screenshots/search.png) | ![Projects](screenshots/projects.png) |
 
-| Sound settings |
-|---|
-| ![Sound settings](screenshots/sounds.png) |
+| Sound settings | A glitch |
+|---|---|
+| ![Sound settings](screenshots/sounds.png) | ![Glitch](screenshots/glitch.png) |
 
 ## Features
 
@@ -35,7 +35,7 @@ A Fallout-style terminal that replaces your Linux desktop. It looks like an old 
 - **Hacking minigame:** guess the password in four tries. Matching brackets remove duds or restore your attempts. Four security levels, with XP for each win.
 - **Working casing:** every part of the control deck does something. See below.
 - **Info panel:** time, battery and open windows. Weather is optional.
-- **Old monitor feel:** worn metal casing modelled on the in-game terminals, curved glass, scanlines, afterglow, a picture jolt between pages, flicker, startup text, switch-off effect, screensaver, and green or amber text.
+- **Old monitor feel:** worn metal casing modelled on the in-game terminals, curved glass, scanlines, afterglow, a picture jolt between pages, flicker, static, rolling and tearing faults, startup text, switch-off effect, screensaver, and green or amber text.
 - **Sounds:** generated from scratch, with separate volume and on/off switches.
 
 ## Requirements
@@ -47,7 +47,7 @@ sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-wnck-3.0 \
   gir1.2-gstreamer-1.0 gstreamer1.0-plugins-good gstreamer1.0-pulseaudio pulseaudio-utils curl git
 ```
 
-Optional: [Claude Code](https://code.claude.com/docs/en/setup), [GitHub CLI](https://cli.github.com) and Spotify. The command line entries use `gnome-terminal`.
+Optional: `gcc`, which makes drawing about twice as fast (the installer uses it if it's there), [Claude Code](https://code.claude.com/docs/en/setup), [GitHub CLI](https://cli.github.com) and Spotify. The command line entries use `gnome-terminal`.
 
 ## Install
 
@@ -114,6 +114,7 @@ There is no tracking. It goes online only to play radio, talk to GitHub when you
 - `extras.py`: search, projects, holotapes, radio, info panel and effects
 - `quests.py`, `notices.py`: quest log, system messages and timers
 - `boot/`: startup and login screens, drawn by `tools/make_boot.py`
+- `warp.c`: bends the picture onto the glass. Without it, a slower Python version is used
 - `tools/make_sounds.py`: generates the sounds
 - `tools/make_casing.py`: draws the casing (needs Pillow and numpy)
 

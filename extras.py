@@ -101,7 +101,7 @@ class Extras:
         return L
     def search(self):
         q = self.query.lower(); hit = lambda n: (0 if n.lower().startswith(q) else 1 if ' ' + q in n.lower() else 2, n.lower()); A = sorted((a for a in apps() if q in a[0].lower()), key=lambda a: hit(a[0]))[:8] if q else []
-        pages = [(n, f) for n, f in (('Projects', lambda: self.go(self.projects)), ('Quest Log', lambda: self.go(self.questlog)), ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)), ('Hack Terminal', lambda: self.go(self.levels)), ('Power', lambda: self.go(self.power_page))) if q and q in n.lower()]
+        pages = [(n, f) for n, f in (('Claude Code', self.open_claude), ('Projects', lambda: self.go(self.projects)), ('Quest Log', lambda: self.go(self.questlog)), ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)), ('Hack Terminal', lambda: self.go(self.levels)), ('Power', lambda: self.go(self.power_page))) if q and q in n.lower()]
         P = [p for p in self.plist() if q in p.lower()][:4] if q else []; F = sorted((f for f in self.index() if q in os.path.basename(f).lower()), key=lambda f: hit(os.path.basename(f)))[:7] if len(q) > 1 else []
         ans = calc(self.query); tm = notices.parse_timer(self.query); top = []
         if ans: top.append(Row(f'> = {ans:<39} copy', lambda: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(ans, -1)))

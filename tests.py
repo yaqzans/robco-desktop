@@ -30,6 +30,7 @@ def run(r, shot):
     for q, a in (('12*7', '84'), ('(2+3)^2', '25'), ('10/4', '2.5'), ('-3 + 1', '-2'), ('1/0', None), ('9^9^9', None), ('2024', None), ('()', None), ('1.2.3+1', None), ('5+', None), ('((((1', None)): assert extras.calc(q) == a, (q, extras.calc(q))
     for q, a in (('timer 10 tea', (600, 'tea')), ('timer 90s', (90, '')), ('timer 2 hours nap', (7200, 'nap')), ('timer 5 stew', (300, 'stew')), ('timer 0', None), ('timer', None), ('timers 5', None)): assert notices.parse_timer(q) == a, (q, notices.parse_timer(q))
     r.set_query('12*7'); shot('_'); assert '84' in r.hits[0][2] and 'Search the web' in r.hits[-1][2], r.hits
+    r.set_query('claude'); assert any('Claude Code' in h[2] for h in r.hits + [(0, 0, x.text) for x in r.rows]); assert not any('Claude Code' in x.text for x in r.main())
     r.set_query('timer 10 tea'); r.shown = 10**9; click('Start timer'); assert r.page == r.main and len(r.timers) == 1; shot('timer'); r.timers[0] = (0, 'tea'); r.queue = []; pop = []; real = notices.spawn; notices.spawn = lambda *a: pop.append(a); assert not r.run_timers() and 'tea' in r.queue[0][0] and pop[0][0] == 'notify-send'; notices.spawn = real   # no real popup; r.queue = []
     # hacking levels
     for i, (n, xp, w) in enumerate(r.newgame.__func__.__globals__['LEVELS']):

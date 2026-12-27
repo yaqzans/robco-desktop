@@ -113,7 +113,7 @@ class Robco(notices.Notices, quests.Quests, extras.Extras, Gtk.Window):
     def main(self):
         user = os.environ.get('USER', 'user').capitalize()
         return self.head('Server 1') + [Row(f'Welcome, {user}. Type to search.'), Row('_' * 60)] + [Row('> ' + t, f) for t, f in (
-            ('Claude Code', self.open_claude), ('Claude Desktop', self.open_claude_app),
+            ('Claude Desktop', self.open_claude_app),
             ('Web Browser', lambda: self.browser()), ('Projects', lambda: self.go(self.projects)), ('File System', lambda: self.go(self.files)), ('Programs', lambda: self.go(self.programs, 0)),
             ('Quest Log', lambda: self.go(self.questlog)), ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('Command Line', lambda: spawn('gnome-terminal')), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)),
             ('System Settings', lambda: spawn('cinnamon-settings')), ('Hack Terminal', lambda: self.go(self.levels)), ('Power', lambda: self.go(self.power_page)))]

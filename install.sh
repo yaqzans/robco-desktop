@@ -11,7 +11,7 @@ import cairo" 2>/dev/null || ! command -v paplay parec curl >/dev/null; then
   exit 1
 fi
 mkdir -p "$DEST/sounds" "$FONTS" "$HOME/.config/autostart"
-cp "$SRC"/{robco.py,extras.py,quests.py,robot.py,start.sh,casing.jpg} "$DEST/"; cp "$SRC"/sounds/*.wav "$DEST/sounds/"; chmod +x "$DEST/start.sh"
+cp "$SRC"/{robco.py,extras.py,quests.py,notices.py,start.sh,casing.jpg} "$DEST/"; cp "$SRC"/sounds/*.wav "$DEST/sounds/"; chmod +x "$DEST/start.sh"
 get() { [ -s "$FONTS/$1" ] || { curl -fsSL --max-time 60 -o "$FONTS/$1.part" "$2" && mv "$FONTS/$1.part" "$FONTS/$1"; } || echo "Could not download $1; another font will be used."; }
 get FSEX302.ttf https://github.com/kika/fixedsys/releases/download/v3.02.9/FSEX302.ttf
 get VT323-Regular.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/vt323/VT323-Regular.ttf

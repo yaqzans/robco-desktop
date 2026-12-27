@@ -4,11 +4,14 @@ import json, math, os, random, re, shutil, subprocess, sys, time, traceback
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('PangoCairo', '1.0')
 from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Gio, Pango, PangoCairo
-import cairo, extras, quests, robot
+import cairo, extras, quests, notices
 HOME = os.path.expanduser('~'); HERE = os.path.dirname(os.path.abspath(__file__)); CONF = os.path.join(HERE, 'sound.json')
 G = (0.18, 1.0, 0.46); FONT = 'Fixedsys Excelsior, FSEX302, VT323, monospace'; CURVE = .035; LIVE = False
-WORDS = "SETTLER CARAVAN RANGERS OUTPOST DESERTS SHELTER REACTOR CIRCUIT NETWORK STATION TRADERS RAIDERS PLASMAS MACHINE VICTORY MISSION TERRAIN COUNTER CENTRAL WARNING".split()
-CFG = dict(volume=60, clicks=True, hover=True, typing=True, results=True, hum=False, amber=False, flicker=True, band=True, saver=True, robot=True, glow=True, xp=0, active='', city='')
+LEVELS = [('Very Easy', 10, 'VAULT WATER POWER STEEL RADIO GUARD NIGHT TOWER TRADE CRATE LASER METAL RIVER ROBOT SCRAP STONE TRUCK WAGON WASTE GHOUL'),
+    ('Easy', 20, 'SETTLER CARAVAN RANGERS OUTPOST DESERTS SHELTER REACTOR CIRCUIT NETWORK STATION TRADERS RAIDERS PLASMAS MACHINE VICTORY MISSION TERRAIN COUNTER CENTRAL WARNING'),
+    ('Average', 30, 'SCAVENGER RADIATION PRISONERS WASTELAND GENERATOR EXPLOSIVE TREATMENT CONDITION TERMINALS CHEMICALS DANGEROUS EQUIPMENT HYDRAULIC MECHANISM OPERATION PERIMETER SATELLITE'),
+    ('Hard', 50, 'MAINTENANCE SURROUNDING INDEPENDENT TEMPERATURE ENGINEERING EXPERIMENTS CALIBRATION CONTAMINATE COMBINATION ELECTRICITY INFORMATION INSTRUMENTS PERFORMANCE DESTRUCTION EXPLORATION RESTRICTION TRANSMITTER')]   # name, XP, words of one length
+CFG = dict(volume=60, clicks=True, hover=True, typing=True, results=True, hum=False, amber=False, flicker=True, band=True, saver=True, notices=True, glow=True, xp=0, active='', city='')
 try:
     with open(CONF) as f: _c = json.load(f)
     if isinstance(_c, dict):
@@ -21,7 +24,7 @@ def guard(fn):
         try: return fn(*a)
         except Exception: traceback.print_exc(); return True
     return run
-KIND = dict(select='clicks', hover='hover', type='typing', bad='results', good='results', quest='results', boot='clicks', hum='hum'); last = {}
+KIND = dict(select='clicks', hover='hover', type='typing', bad='results', good='results', quest='results', thump='clicks', boot='clicks', hum='hum'); last = {}
 
 def spawn(*cmd, cwd=HOME):
     try: subprocess.Popen(cmd, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -61,19 +64,19 @@ def save_cfg():
 class Row:
     def __init__(self, text='', act=None, center=False, col=0, row=None): self.text, self.act, self.center, self.col, self.row = text, act, center, col, row
 
-for _m in (extras, quests, robot): _m.bind(globals())
+for _m in (extras, quests, notices): _m.bind(globals())
 
-class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
+class Robco(notices.Notices, quests.Quests, extras.Extras, Gtk.Window):
     def __init__(self, live=True):
-        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.box = None; self.cw, self.ch = 16, 32; self.px = 32; self.x0, self.y0, self.M = 140, 84, 40; self.canvas = None; self.extras_init(live); self.recolor_quiet()
+        super().__init__(title='RobCo Terminal'); self.hits = []; self.sel = 0; self.level = 1; self.clip = None; self.blink = True; self.case = None; self.cpu0 = None; self.cur = (0, 0, 1, 1); self.job = 0; self.page = None; self.box = None; self.cw, self.ch = 16, 32; self.px = 32; self.x0, self.y0, self.M = 140, 84, 40; self.canvas = None; self.extras_init(live); self.recolor_quiet()
         self.area = Gtk.DrawingArea(); self.add(self.area); self.area.connect('draw', lambda w, cr: self.paint(cr, w.get_allocated_width(), w.get_allocated_height()))
         if live:
             self.set_type_hint(Gdk.WindowTypeHint.DESKTOP); self.set_decorated(False); self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True); self.set_keep_below(True); self.stick()
-            self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.SCROLL_MASK); self.area.connect('scroll-event', self.on_scroll)
+            self.area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.SCROLL_MASK); self.area.connect('scroll-event', self.on_scroll); self.area.add_events(Gdk.EventMask.LEAVE_NOTIFY_MASK); self.area.connect('leave-notify-event', lambda *_: self.drag or self.point(None)); self.area.connect('button-release-event', self.on_release)
             self.area.connect('motion-notify-event', self.on_move); self.area.connect('button-press-event', self.on_click); self.connect('key-press-event', self.on_key); self.connect('destroy', Gtk.main_quit)
             self.fit(); self.get_screen().connect('monitors-changed', lambda *_: self.fit()); self.get_screen().connect('size-changed', lambda *_: self.fit())
             GLib.timeout_add(500, guard(self.tick)); GLib.timeout_add(2000, guard(self.refresh)); GLib.timeout_add(9500, guard(lambda: (sound('hum'), True)[1]))
-        self.robot_init(live); self.go(self.boot if live else self.main)
+        self.notices_init(live); self.go(self.boot if live else self.main)
     def set_color(self, c):
         global G
         G = c; self.case = None
@@ -106,12 +109,13 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
         return [Row(t) for t in ('WELCOME TO ROBCO INDUSTRIES (TM) TERMLINK', '', '>SET TERMINAL/INQUIRE', '', 'RIT-V300', '', '>SET FILE/PROTECTION=OWNER:RWED ACCOUNTS.F', '>SET HALT RESTART/MAINT', '',
             'Initializing Robco Industries(TM) MF Boot Agent v2.3.0', 'RETROS BIOS', 'RBIOS-4.02.08.00 52EE5.E7.E8', 'Copyright 2201-2203 Robco Ind.', 'Uppermem: 64 KB', 'Root (5A8)', 'Maintenance Mode', '', '>RUN DEBUG/ACCOUNTS.F')]
     def main(self):
-        claude, proj = extras.CLAUDE, extras.PROJ if os.path.isdir(extras.PROJ) else HOME; user = os.environ.get('USER', 'user').capitalize()
+        user = os.environ.get('USER', 'user').capitalize()
         return self.head('Server 1') + [Row(f'Welcome, {user}. Type to search.'), Row('_' * 60)] + [Row('> ' + t, f) for t, f in (
-            ('Claude Code', lambda: spawn('gnome-terminal', '--maximize', '--working-directory=' + proj, '--', claude)), ('Claude Desktop', lambda: spawn('claude-desktop') if shutil.which('claude-desktop') else spawn('xdg-open', 'https://claude.ai')),
+            ('Claude Code', self.open_claude), ('Claude Desktop', lambda: spawn('claude-desktop') if shutil.which('claude-desktop') else spawn('xdg-open', 'https://claude.ai')),
             ('Web Browser', lambda: self.browser()), ('Projects', lambda: self.go(self.projects)), ('File System', lambda: self.go(self.files)), ('Programs', lambda: self.go(self.programs, 0)),
             ('Quest Log', lambda: self.go(self.questlog)), ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('Command Line', lambda: spawn('gnome-terminal')), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)),
-            ('System Settings', lambda: spawn('cinnamon-settings')), ('Hack Terminal', self.newgame), ('Power', lambda: self.go(self.power)))]
+            ('System Settings', lambda: spawn('cinnamon-settings')), ('Hack Terminal', lambda: self.go(self.levels)), ('Power', lambda: self.go(self.power_page)))]
+    def open_claude(self): spawn('gnome-terminal', '--maximize', '--working-directory=' + (extras.PROJ if os.path.isdir(extras.PROJ) else HOME), '--', extras.CLAUDE)
     def browser(self):
         a = Gio.AppInfo.get_default_for_type('x-scheme-handler/https', False)
         if a: launch(a)
@@ -134,10 +138,10 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
         L = self.head('System Status') + [Row('Processor   ' + bar(1 - (idle - p[0]) / max(1, tot - p[1]))), Row('Memory      ' + bar(1 - m['MemAvailable'] / m['MemTotal'])), Row('Storage     ' + bar(d.used / d.total))]
         try: L.append(Row('Power Cell  ' + bar(int(open(next(f'/sys/class/power_supply/{b}/capacity' for b in os.listdir('/sys/class/power_supply') if b.startswith('BAT'))).read()) / 100)))
         except (StopIteration, OSError, ValueError): pass
-        return L + [Row(), Row(f'Uptime      {up//3600}h {up%3600//60}m'), Row(f'Free Space  {d.free//10**9} GB'), Row('Maintenance ' + ('Updates installing. Do not power off.' if updating() else 'None'))] + self.back()
+        return L + [Row(), Row(f'Uptime      {up//3600}h {up%3600//60}m'), Row(f'Free Space  {d.free//10**9} GB'), Row('Maintenance ' + ('Updates installing. Do not power off.' if updating() else 'None')), Row(), Row('> Update Manager', lambda: spawn('mintupdate')), Row('> Task Manager', lambda: spawn('gnome-system-monitor'))] + self.back()
     def sounds(self):
-        x = re.search(r'(\d+)%', out('pactl', 'get-sink-volume', '@DEFAULT_SINK@')); vol = int(x[1]) if x else 0; muted = 'yes' in out('pactl', 'get-sink-mute', '@DEFAULT_SINK@')
-        def master(v): self.set_volume(v); self.redo()
+        vol = round(self.vol); muted = 'yes' in out('pactl', 'get-sink-mute', '@DEFAULT_SINK@')
+        def master(v): self.turn_to('volume', v); self.redo()
         def mute(): out('pactl', 'set-sink-mute', '@DEFAULT_SINK@', 'toggle'); self.redo()
         def put(k, v): CFG[k] = v; save_cfg(); self.redo(); sound(next(n for n in ('select', 'hover', 'type', 'good', 'hum') if k == 'volume' or KIND[n] == k))
         t = lambda k, n: Row(f'> {n:<24}[{"ON" if CFG[k] else "OFF"}]', lambda: put(k, not CFG[k]))
@@ -145,15 +149,17 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
         return self.head('Sound Settings') + [Row('Laptop Volume    ' + bar(vol / 100, 20) + (' MUTED' if muted else '')), Row('> Louder', lambda: master(vol + 10)), Row('> Quieter', lambda: master(vol - 10)), Row('> Unmute' if muted else '> Mute', mute), Row(),
             Row('Terminal Volume  ' + bar(v / 100, 20)), Row('> Louder', lambda: put('volume', min(100, v + 10))), Row('> Quieter', lambda: put('volume', max(0, v - 10))), Row(),
             t('clicks', 'Key Clicks'), t('hover', 'Hover Ticks'), t('typing', 'Text Printing'), t('results', 'Hacking Results'), t('hum', 'Monitor Hum'), Row('> Speakers and Microphone', lambda: spawn('cinnamon-settings', 'sound'))] + self.back()
-    def power(self):
+    def power_page(self):
         L = self.head('Power Control') + [Row('> Lock Terminal', lambda: self.collapse(lambda: spawn('cinnamon-screensaver-command', '--lock')))]
         if updating(): L += [Row(), Row('Updates are installing. Restart and shutdown disabled.')]
         else: L += [Row('> ' + n, lambda f=f: self.collapse(lambda: spawn('cinnamon-session-quit', f))) for n, f in (('Log Out', '--logout'), ('Restart', '--reboot'), ('Shut Down', '--power-off'))]
         return L + self.back()
     # ---- hacking
-    def newgame(self):
-        w = random.sample(WORDS, 10); s = [random.choice('!@#$%^&*-_=+?/|;:.,\'"()[]{}<>') for _ in range(408)]; pos = {}
-        for i, x in enumerate(w): a = i * 40 + random.randint(0, 32); s[a:a+7] = x; pos[a] = x
+    def levels(self): return self.head('Hack Terminal') + [Row('Choose the security level.'), Row()] + [Row(f'> {n:<14}{len(w.split()[0]):>2} letters   +{xp} XP', lambda i=i: self.newgame(i)) for i, (n, xp, w) in enumerate(LEVELS)] + self.back()
+    def newgame(self, level=None):
+        if level is not None: self.level = level
+        W = LEVELS[self.level][2].split(); k = len(W[0]); w = random.sample(W, 10); s = [random.choice('!@#$%^&*-_=+?/|;:.,\'"()[]{}<>') for _ in range(408)]; pos = {}
+        for i, x in enumerate(w): a = i * 40 + random.randint(0, 39 - k); s[a:a+k] = x; pos[a] = x
         self.g = dict(mem=s, pos=pos, answer=random.choice(w), tries=4, log=[], state='play', used=set(), base=random.randint(0xF000, 0xFC00)); self.go(self.hack)
     def groups(self):
         g, res = self.g, []
@@ -167,19 +173,19 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
     def guess(self, w):
         g = self.g
         if g['state'] != 'play': return
-        if w == g['answer']: g['log'] += ['>' + w, '>Exact match!', '>Please wait', '>while system', '>is accessed.']; g['state'] = 'won'; sound('good')
+        if w == g['answer']: g['log'] += ['>' + w, '>Exact match!', '>Please wait', '>while system', '>is accessed.']; g['state'] = 'won'; xp = LEVELS[self.level][1]; g['log'].append(f'>+{xp} XP'); sound('good'); self.add_xp(xp) and self.tell(f'Level {CFG["xp"] // quests.STEP + 1} reached.')
         else:
-            g['tries'] -= 1; g['log'] += ['>' + w, '>Entry denied', f'>{sum(a == b for a, b in zip(w, g["answer"]))}/7 correct.']; sound('bad')
+            g['tries'] -= 1; g['log'] += ['>' + w, '>Entry denied', f'>{sum(a == b for a, b in zip(w, g["answer"]))}/{len(w)} correct.']; sound('bad')
             if not g['tries']: g['state'] = 'lost'
         self.sel = 0; self.redo()
     def trick(self, a, b):
         g = self.g; g['used'].add(a); g['log'].append('>' + ''.join(g['mem'][a:b])); duds = [p for p, w in g['pos'].items() if w != g['answer']]
-        if duds and random.random() < .8: p = random.choice(duds); del g['pos'][p]; g['mem'][p:p+7] = '.' * 7; g['log'].append('>Dud removed.')
+        if duds and random.random() < .8: p = random.choice(duds); k = len(g['pos'].pop(p)); g['mem'][p:p+k] = '.' * k; g['log'].append('>Dud removed.')
         else: g['tries'] = 4; g['log'] += ['>Allowance', '>replenished.']
         sound('good'); self.redo()
     def hack(self):
         g = self.g; mem = ''.join(g['mem'])
-        if g['state'] == 'lost': return [Row(row=9), Row('TERMINAL LOCKED', center=True), Row(), Row('PLEASE CONTACT AN ADMINISTRATOR', center=True), Row(), Row('> Try Another Terminal', self.newgame)] + self.back()[1:]
+        if g['state'] == 'lost': return [Row(row=9), Row('TERMINAL LOCKED', center=True), Row(), Row('PLEASE CONTACT AN ADMINISTRATOR', center=True), Row(), Row('> Try Another Terminal', self.newgame), Row('> Change Level', lambda: self.go(self.levels))] + self.back()[1:]
         L = [Row('ROBCO INDUSTRIES (TM) TERMLINK PROTOCOL'), Row('ENTER PASSWORD NOW' if g['tries'] > 1 else '!!! WARNING: LOCKOUT IMMINENT !!!'), Row(), Row(f'{g["tries"]} ATTEMPT(S) LEFT: ' + '\u2588 ' * g['tries']), Row()]
         L += [Row(f'0x{g["base"]+r*12:04X} {mem[r*12:r*12+12]}  0x{g["base"]+(r+17)*12:04X} {mem[(r+17)*12:(r+18)*12]}') for r in range(17)]
         L += [Row(l, col=48, row=5 + i) for i, l in enumerate(g['log'][-15:])]
@@ -196,6 +202,7 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
         l = PangoCairo.create_layout(cr); f = Pango.FontDescription(FONT); f.set_absolute_size(self.px * Pango.SCALE); l.set_font_description(f)
         a = Pango.AttrList(); a.insert(Pango.attr_font_features_new('liga=0, calt=0')); l.set_attributes(a); l.set_text(s, -1); return l
     def text(self, cr, x, y, s, inv=False, width=None):
+        if self.clip and (y > self.clip[3] or y + (s.count('\n') + 1) * self.ch < self.clip[1] or x > self.clip[2]): return
         l = self.layout(cr, s)
         if inv:
             cr.set_source_rgba(*G, .9); cr.rectangle(x - 4, y, (width or len(s) * self.cw) + 8, self.ch); cr.fill(); cr.set_source_rgb(.06 * (G[0] > .5), .07, .02); cr.move_to(x, y); PangoCairo.show_layout(cr, l); return
@@ -224,7 +231,7 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
         c.fill(); g = cairo.RadialGradient(w/2, h/2, h*.5, w/2, h/2, w*.6); g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, .5); c.set_source(g); c.paint()
         c.save(); self.glass(c, w, h, 14); c.clip()   # soft room light on the glass: a tall smudge at the upper right and a faint band along the top
         for x, y, rx, ry, a in ((.735, .27, .075, .30, .20), (.735, .20, .045, .16, .16), (.42, .115, .40, .085, .10)):
-            c.save(); c.translate(w * x, h * y); c.scale(w * rx, h * ry); g = cairo.RadialGradient(0, 0, 0, 0, 0, 1); [g.add_color_stop_rgba(q, .62, 1, .85, a * (1 - q * q) ** 2) for q in (0, .2, .4, .6, .8, 1)]; c.set_source(g); c.arc(0, 0, 1, 0, 7); c.fill(); c.restore()
+            c.save(); c.translate(w * x, h * y); c.scale(w * rx, h * ry); g = cairo.RadialGradient(0, 0, 0, 0, 0, 1); [g.add_color_stop_rgba(q, *((1, .84, .55) if G[0] > .5 else (.62, 1, .85)), a * (1 - q * q) ** 2) for q in (0, .2, .4, .6, .8, 1)]; c.set_source(g); c.arc(0, 0, 1, 0, 7); c.fill(); c.restore()
         c.restore()
         for i in range(26): self.glass(c, w, h, i); c.set_source_rgba(0, 0, 0, .34 * (1 - i / 26) ** 1.5); c.set_line_width(2.2); c.stroke()
         self.glass(c, w, h, 5); c.set_source_rgba(.75, 1, .85, .07); c.set_line_width(2); c.stroke()
@@ -236,7 +243,9 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
         k.set_operator(cairo.OPERATOR_CLEAR); self.glass(k, w, h); k.fill(); c.set_source_surface(case, 0, 0); c.paint(); self.case = (w, h, bg, ov)
     def paint_all(self, out_cr, w, h):
         if not self.case or self.case[:2] != (w, h): self.px = max(8, round(32 * min(w / 1920, h / 1040))); self.x0, self.y0, self.M = round(140 * w / 1920), round(84 * h / 1040), int(max(w, h) * .02) + 4; self.build(w, h); self.canvas = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h); self.mid = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
-        x1, y1, x2, y2 = out_cr.clip_extents(); box = max(0, math.floor(x1)), max(0, math.floor(y1)), min(w, math.ceil(x2)), min(h, math.ceil(y2)); cr = cairo.Context(self.canvas); cr.rectangle(box[0] - self.M, box[1] - self.M, box[2] - box[0] + 2 * self.M, box[3] - box[1] + 2 * self.M); cr.clip()
+        x1, y1, x2, y2 = out_cr.clip_extents(); box = max(0, math.floor(x1)), max(0, math.floor(y1)), min(w, math.ceil(x2)), min(h, math.ceil(y2)); 
+        if box[1] >= h * (1 - 70 / 1040): out_cr.set_source_surface(self.case[3], 0, 0); out_cr.paint(); self.controls(out_cr, w, h); return   # only the casing below the glass changed
+        self.clip = (box[0] - self.M - 8, box[1] - self.M - 8, box[2] + self.M + 8, box[3] + self.M + 8); cr = cairo.Context(self.canvas); cr.rectangle(box[0] - self.M, box[1] - self.M, box[2] - box[0] + 2 * self.M, box[3] - box[1] + 2 * self.M); cr.clip()
         a, b = self.layout(cr, 'M' * 10).get_pixel_size(); self.cw, self.ch = a / 10, b; cr.set_source_surface(self.case[2], 0, 0); cr.paint()
         x0, y0 = self.x0, self.y0; cols = int((w - 2 * x0) / self.cw); left = self.shown; r = -1; self.hits = []; draw = []; pr = (x0, y0)
         for R in self.rows:
@@ -246,11 +255,11 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
             else: draw.append((x, y, t))
         if self.page == self.hack and self.shown >= self.total and self.g['state'] == 'play':
             def seg(a, b): return [(x0 + ((7 if q < 17 else 28) + max(a, q*12) % 12) * self.cw, y0 + (5 + q % 17) * self.ch, ''.join(self.g['mem'][max(a, q*12):min(b, q*12+12)]), None) for q in range(a // 12, (b - 1) // 12 + 1)]
-            spots = [(p, seg(p, p + 7), lambda v=v: self.guess(v), '>' + v) for p, v in self.g['pos'].items()] + [(a, seg(a, b), lambda a=a, b=b: self.trick(a, b), '>' + ''.join(self.g['mem'][a:b])) for a, b in self.groups()]
+            spots = [(p, seg(p, p + len(v)), lambda v=v: self.guess(v), '>' + v) for p, v in self.g['pos'].items()] + [(a, seg(a, b), lambda a=a, b=b: self.trick(a, b), '>' + ''.join(self.g['mem'][a:b])) for a, b in self.groups()]
             self.hits = [s[1:] for s in sorted(spots, key=lambda s: s[0])] + self.hits
         for d in draw: self.text(cr, *d)
         if self.shown >= self.total:
-            if self.page == self.main: self.panel(cr, x0, y0); self.draw_robot(cr, x0, y0)
+            if self.page == self.main: self.panel(cr, x0, y0)
             self.extra_draw(cr, x0, y0)
         self.sel = min(self.sel, max(0, len(self.hits) - 1)); self.draw_trail(cr)
         for i, (segs, _, _) in enumerate(self.hits):
@@ -258,21 +267,23 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
             for x, y, t, wd in segs: self.text(cr, x, y, t, i == self.sel, wd)
         done = self.shown >= self.total; yb = y0 + min(24, int((h * (1 - 138 / 1040) - y0) / self.ch) - 1) * self.ch
         if done and self.page == self.hack and self.g['state'] == 'play': px, yb = x0 + 48 * self.cw, y0 + 21 * self.ch; lab = self.hits[self.sel][2] if self.sel < len(self.hits) - 2 else '>'
-        else: px, lab = x0, '>' + (self.query if self.page == self.search else '')
+        else: px, lab = x0, '>' + (self.query if self.page == self.search else self.prompt())
         if self.entry: px, lab = x0, '>' + self.entry[0] + self.entry[1]; done = True
         if done and self.page != self.boot: self.text(cr, px, yb, lab); pr = (px + len(lab) * self.cw, yb)
         if self.page == self.editor and not self.entry: pr = (x0 + self.caret[1] * self.cw, y0 + self.caret[0] * self.ch)
         if done: self.draw_banner(cr, x0, y0, cols)
+        self.draw_readout(cr, x0, yb)
         self.cur = (int(pr[0]) - 2, int(pr[1]), int(self.cw) + 6, int(self.ch))
         if self.blink: cr.set_source_rgba(*G, .92); cr.rectangle(pr[0] + 1, pr[1] + 3, self.cw, self.ch - 6); cr.fill()
-        self.draw_ghost(cr); cr = out_cr; self.canvas.flush(); self.warp(cr, w, h, box); cr.set_source_surface(self.case[3], 0, 0); cr.paint(); self.controls(cr, w, h); self.effects(cr, w, h)
+        self.draw_ghost(cr); self.clip = None; cr = out_cr; self.canvas.flush(); self.warp(cr, w, h, box); cr.set_source_surface(self.case[3], 0, 0); cr.paint(); self.controls(cr, w, h); self.effects(cr, w, h)
     # ---- input
     def at(self, e):
         if not self.case: return None
         ex, ey = self.unwarp(e.x, e.y, *self.case[:2]); return next((i for i, (s, _, _) in enumerate(self.hits) for x, y, t, w in s if x - 4 <= ex <= x + (w or len(t) * self.cw) + 4 and y <= ey < y + self.ch), None)
     def on_move(self, w, e):
+        if self.drag_knob(e): return
         i = self.at(e)
-        if i is not None and i != self.sel: sound('hover', .05); self.select(i); self.area.queue_draw()
+        if i is not None and i != self.sel: sound('hover', .05); self.select(i)
     def run(self, i):
         if self.fold: return
         if self.page == self.boot: self.go(self.main); return
@@ -281,7 +292,7 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
     def on_click(self, w, e):
         if e.type != Gdk.EventType.BUTTON_PRESS: return
         if e.button == 1 and self.press_control(e): return
-        if e.button == 1 and self.at(e) is None and self.press_robot(e): return
+        if e.button == 1 and self.at(e) is None and self.press_notice(e): return
         if e.button == 1: self.run(self.at(e))
         elif e.button == 3: self.go(self.main)
     def on_key(self, w, e):
@@ -292,7 +303,7 @@ class Robco(robot.Robot, quests.Quests, extras.Extras, Gtk.Window):
         elif k in ('Return', 'KP_Enter'): self.run(self.sel)
         elif k in ('BackSpace', 'Escape'): self.go(self.main)
         else: return False
-        self.area.queue_draw(); return True
+        return True
 
 if __name__ == '__main__':
     if len(sys.argv) > 2 and sys.argv[1] == '--shots':   # test: render every page, play a game
@@ -300,11 +311,11 @@ if __name__ == '__main__':
         def shot(n):
             r.shown = 10**9; s = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1920, 1040); r.paint(cairo.Context(s), 1920, 1040); t = time.time(); r.paint(cairo.Context(s), 1920, 1040); t = time.time() - t; s.write_to_png(f'{sys.argv[2]}/{n}.png'); print(f'{n}: {len(r.hits)} entries, {t*1000:.0f} ms')
         shot('main')
-        for n, p, a in (('boot', r.boot, ()), ('files', r.files, ()), ('programs', r.programs, (0,)), ('status', r.status, ()), ('sounds', r.sounds, ()), ('power', r.power, ())): r.go(p, *a); shot(n)
+        for n, p, a in (('boot', r.boot, ()), ('files', r.files, ()), ('programs', r.programs, (0,)), ('status', r.status, ()), ('sounds', r.sounds, ()), ('power', r.power_page, ())): r.go(p, *a); shot(n)
         for _ in range(200):
-            r.newgame(); assert sorted(r.g['pos'].values()) == sorted(set(r.g['pos'].values()))
+            r.newgame(_ % 4); assert sorted(r.g['pos'].values()) == sorted(set(r.g['pos'].values()))
             for a, b in r.groups()[:2]: r.trick(a, b)
-        r.newgame(); [r.trick(a, b) for a, b in r.groups()[:1]]; r.guess(next(w for w in r.g['pos'].values() if w != r.g['answer'])); shot('hack'); r.guess(r.g['answer']); assert r.g['state'] == 'won'; r.redo(); shot('won')
+        r.newgame(1); [r.trick(a, b) for a, b in r.groups()[:1]]; r.guess(next(w for w in r.g['pos'].values() if w != r.g['answer'])); shot('hack'); r.guess(r.g['answer']); assert r.g['state'] == 'won'; r.redo(); shot('won')
         import tests; tests.run(r, shot)
         r.newgame(); [r.guess(w) for w in [w for w in r.g['pos'].values() if w != r.g['answer']][:4]]; assert r.g['state'] == 'lost'; shot('locked'); print('game ok')
     else:

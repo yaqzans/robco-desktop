@@ -91,7 +91,7 @@ class Quests:
             if not q['done']: q['done'] = True; got.append(worth(q))
         if self.edit(name, f) and got:
             up = self.add_xp(got[0]); sound('quest'); self.go(self.questlog); self.show_banner('QUEST COMPLETED', name)
-            self.cheer(f'Level {CFG["xp"] // STEP + 1} reached! Upgrades pending.' if up else f'Quest completed. +{got[0]} XP.')
+            self.tell(f'Quest completed. +{got[0]} XP.' + (f' Level {CFG["xp"] // STEP + 1} reached.' if up else ''))
     def reopen(self, name):
         got = []
         def f(Q, q):

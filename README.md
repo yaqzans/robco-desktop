@@ -26,16 +26,16 @@ A Fallout-style terminal that replaces your Linux desktop. It looks like an old 
 
 ## Features
 
-- **Search:** start typing to find apps, projects, files and pages.
+- **Search:** start typing to find apps, projects, files and pages. It also does sums (`12*7`), starts timers (`timer 10 tea`) and searches the web.
 - **Projects:** lists `~/Projects` with git status. Open Claude Code in a project, start a new one, or download one from GitHub.
 - **Quest log:** your to-do list as quests with objectives, XP and levels.
-- **Robot helper:** reacts to low battery, finished downloads, updates, quests and late nights. Click it to chat.
+- **System messages:** low battery, finished downloads, waiting updates and timers are typed on the prompt line. Click a message to act on it.
 - **Holotapes:** notes, saved as plain text in `~/Documents/Holotapes`.
 - **Radio:** internet stations, controls for Spotify and other players, and a live visualizer.
-- **Hacking minigame:** guess the password in four tries. Matching brackets remove duds or restore your attempts.
-- **Working controls:** the volume and brightness knobs and the orange power button on the casing do what they say.
+- **Hacking minigame:** guess the password in four tries. Matching brackets remove duds or restore your attempts. Four security levels, with XP for each win.
+- **Working casing:** every part of the control deck does something. See below.
 - **Info panel:** time, battery and open windows. Weather is optional.
-- **Old monitor feel:** dull metal casing modelled on the in-game terminals, curved glass, scanlines, afterglow, a picture jolt between pages, flicker, startup text, switch-off effect, screensaver, and green or amber text.
+- **Old monitor feel:** worn metal casing modelled on the in-game terminals, curved glass, scanlines, afterglow, a picture jolt between pages, flicker, startup text, switch-off effect, screensaver, and green or amber text.
 - **Sounds:** generated from scratch, with separate volume and on/off switches.
 
 ## Requirements
@@ -68,9 +68,22 @@ The terminal is your desktop, so it sits behind your windows. Press **Super+D** 
 | Click | Open an entry |
 | Right-click | Back to the main menu |
 | Type | Search |
-| Scroll over a knob, or click its left or right side | Turn it down or up |
+| Hold a knob and move up or right, or scroll over it | Turn it up (down or left turns it down) |
 | Up / Down, Enter | Move and select |
 | Escape | Back |
+
+### The control deck
+
+| Part | What it does |
+|---|---|
+| DISK, NET and CELL lamps | Blink with real disk and network activity. CELL is steady when fine, blinks slowly when charging and fast when low |
+| CLAUDE, WEB, FILES, RADIO | Open them |
+| Speaker slots | Radio on or off. They glow while it plays |
+| VOLUME, BRIGHT | Smooth volume and screen brightness |
+| COLOR | Green or amber |
+| LOCK | Lock the screen |
+| Orange button | Power menu |
+| Bare metal | Hit it and see |
 
 Color, brightness, effects, screensaver and weather are on the **Display** page. Radio stations are listed near the top of `extras.py`.
 
@@ -99,7 +112,7 @@ There is no tracking. It goes online only to play radio, talk to GitHub when you
 
 - `robco.py`: window, drawing, basic pages and the minigame
 - `extras.py`: search, projects, holotapes, radio, info panel and effects
-- `quests.py`, `robot.py`: quest log and robot helper
+- `quests.py`, `notices.py`: quest log, system messages and timers
 - `boot/`: startup and login screens, drawn by `tools/make_boot.py`
 - `tools/make_sounds.py`: generates the sounds
 - `tools/make_casing.py`: draws the casing (needs Pillow and numpy)

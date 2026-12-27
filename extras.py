@@ -1,9 +1,9 @@
 """Search, projects, holotapes, radio, info panel and screen effects for robco.py. Helpers arrive through bind()."""
-import json, math, os, random, re, shutil, struct, subprocess, threading, time, traceback, urllib.parse, urllib.request
+import ast, json, math, operator, os, random, re, shutil, struct, subprocess, threading, time, traceback, urllib.parse, urllib.request
 import gi
 gi.require_version('Gst', '1.0'); gi.require_version('Wnck', '3.0')
 from gi.repository import Gdk, Gio, GLib, Gst, Gtk, Wnck
-import cairo, quests
+import cairo, quests, notices
 HOME = os.path.expanduser('~'); PROJ = os.path.join(HOME, 'Projects'); TAPES = os.path.join(HOME, 'Documents', 'Holotapes'); TODO = os.path.join(TAPES, 'todo.txt')
 CLAUDE, GH = (shutil.which(x) or os.path.join(HOME, '.local/bin', x) for x in ('claude', 'gh'))
 STATIONS = [('Mojave Classics (1930s-60s vinyl)', 'https://icecast.walmradio.com:8443/classic'), ('Old Time Radio Shows', 'https://icecast.walmradio.com:8443/otr'), ('Classic Country', 'http://strm112.1.fm/ccountry_mobile_mp3'), ('Radio Paradise (mix)', 'https://stream.radioparadise.com/mp3-128')]
@@ -42,18 +42,40 @@ def now(p):
     d = m.get('Metadata', {}); a = d.get('xesam:artist') or ['']; return dict(id=p, name=(p.split('.') + ['Player'])[3].capitalize(), status=m.get('PlaybackStatus', '?'), title=str(d.get('xesam:title') or 'Unknown'), artist=', '.join(a) if isinstance(a, list) else str(a))
 
 _b = sorted(os.listdir('/sys/class/backlight')) if os.path.isdir('/sys/class/backlight') else []; BL = f'/sys/class/backlight/{_b[0]}/' if _b else '/nonexistent/'
-def bright(): return round(100 * int(read(BL + 'brightness') or 0) / int(read(BL + 'max_brightness') or 1))
+DIM = .03   # the darkest setting still shows a picture
+def bright():
+    "0 to 100, evenly spaced for the eye instead of for the lamp"
+    f = int(read(BL + 'brightness') or 0) / int(read(BL + 'max_brightness') or 1); return round(100 * math.sqrt(max(0, f - DIM) / (1 - DIM)))
 def set_bright(p):
-    v = int(max(5, min(100, p)) / 100 * int(read(BL + 'max_brightness') or 0))
+    v = round((DIM + (1 - DIM) * (max(0, min(100, p)) / 100) ** 2) * int(read(BL + 'max_brightness') or 0))
     out('busctl', 'call', 'org.freedesktop.login1', '/org/freedesktop/login1/session/auto', 'org.freedesktop.login1.Session', 'SetBrightness', 'ssu', 'backlight', _b[0], str(v)) if _b else None
+OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Mod: operator.mod, ast.Pow: operator.pow}
+def calc(q):
+    "a sum typed into search: the answer as text, or None"
+    if not re.fullmatch(r'[\d\s.+*/()%^-]{3,60}', q) or not re.search(r'\d', q): return None
+    def ev(n):
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float): return n.value
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)): return -ev(n.operand) if isinstance(n.op, ast.USub) else ev(n.operand)
+        if isinstance(n, ast.BinOp) and type(n.op) in OPS:
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Pow) and (abs(b) > 64 or abs(a) > 1e6): raise ValueError
+            return OPS[type(n.op)](a, b)
+        raise ValueError
+    try:
+        t = ast.parse(q.strip().replace('^', '**'), mode='eval').body
+        if isinstance(t, ast.Constant): return None
+        v = ev(t); return None if isinstance(v, complex) else f'{v:.10g}' if isinstance(v, float) or abs(v) >= 10 ** 15 else str(v)
+    except (SyntaxError, ValueError, ArithmeticError, RecursionError, MemoryError): return None
+KNOBS = {'volume': 1142, 'bright': 1322}; LAMPS = (90, 146, 202); KEYS = (284, 384, 484, 584)   # where things sit on the casing, on a 1920 wide screen
+PARTS = {'lamps': (64, 226), **{f'key{i}': (x - 44, x + 44) for i, x in enumerate(KEYS)}, 'grille': (688, 980), **{k: (x - 88, x + 40) for k, x in KNOBS.items()}, 'color': (1386, 1496), 'lock': (1506, 1584), 'power': (1602, 1730), 'badge': (1750, 1866)}
 
 class Extras:
     def extras_init(self, live):
         self.live = live; self.entry = None; self.query = ''; self.files_cache = (0, []); self.indexing = self.scanning = False; self.info = {}; self.gits = {}; self.repos = None; self.tape = None; self.play = None; self.playing = None; self.radio_error = ''
-        self.media = []; self.vis = [0] * 24; self.mon = None; self.weather = ''; self.windows = []; self.dark = 0; self.band = None; self.warm = 0; self.glitch = 0; self.fold = 0; self.vol, self.lit = 50, 50; self.saver = None; self.seen = 0; self.slip = 0; self.ghost = None; self.ghost_a = 0; self.trail = []; self.banner = None; self.shift = 0
+        self.media = []; self.vis = [0] * 24; self.mon = None; self.weather = ''; self.windows = []; self.dark = 0; self.band = None; self.warm = 0; self.glitch = 0; self.fold = 0; self.vol, self.lit = 50, 50; self.saver = None; self.seen = 0; self.slip = 0; self.ghost = None; self.ghost_a = 0; self.trail = []; self.banner = None; self.shift = 0; self.needle = {'volume': 50, 'bright': 50}; self.push = set(); self.want = {}; self.wake = None; self.turning = False; self.drag = None; self.touched = 0; self.readout = None; self.over = self.down = None; self.lamps = [False] * 3; self.power = (None, ''); self.moved = (0, 0); self.beat = 0; self.tube = 0; self.hitlog = []; self.station = 0; self.look = None
         if live:
             Gst.init(None); Wnck.set_client_type(Wnck.ClientType.PAGER); self.warm = 14; GLib.timeout_add(40, self.warmup)
-            GLib.timeout_add_seconds(6, guard(self.ambient)); self.poll_controls(); GLib.timeout_add_seconds(1800, guard(lambda: (self.get_weather(), True)[1])); GLib.timeout_add_seconds(10, guard(self.idle)); self.get_weather()
+            GLib.timeout_add_seconds(6, guard(self.ambient)); self.poll_controls(); GLib.timeout_add(250, guard(self.run_lamps)); GLib.timeout_add_seconds(1800, guard(lambda: (self.get_weather(), True)[1])); GLib.timeout_add_seconds(10, guard(self.idle)); self.get_weather()
     def bg(self, fn, done, fail=None):
         def work():
             try: r = fn()
@@ -79,11 +101,16 @@ class Extras:
         return L
     def search(self):
         q = self.query.lower(); hit = lambda n: (0 if n.lower().startswith(q) else 1 if ' ' + q in n.lower() else 2, n.lower()); A = sorted((a for a in apps() if q in a[0].lower()), key=lambda a: hit(a[0]))[:8] if q else []
-        pages = [(n, f) for n, f in (('Projects', lambda: self.go(self.projects)), ('Quest Log', lambda: self.go(self.questlog)), ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)), ('Hack Terminal', self.newgame), ('Power', lambda: self.go(self.power))) if q and q in n.lower()]
+        pages = [(n, f) for n, f in (('Projects', lambda: self.go(self.projects)), ('Quest Log', lambda: self.go(self.questlog)), ('Holotapes', lambda: self.go(self.tapes)), ('Radio', lambda: self.go(self.radio)), ('System Status', lambda: self.go(self.status)), ('Sound Settings', lambda: self.go(self.sounds)), ('Display', lambda: self.go(self.display)), ('Hack Terminal', lambda: self.go(self.levels)), ('Power', lambda: self.go(self.power_page))) if q and q in n.lower()]
         P = [p for p in self.plist() if q in p.lower()][:4] if q else []; F = sorted((f for f in self.index() if q in os.path.basename(f).lower()), key=lambda f: hit(os.path.basename(f)))[:7] if len(q) > 1 else []
-        L = self.head('Search') + [Row('> ' + n[:40], lambda a=a: launch(a)) for n, a in A] + [Row(f'> {n:<41} terminal page', f) for n, f in pages[:3]]
+        ans = calc(self.query); tm = notices.parse_timer(self.query); top = []
+        if ans: top.append(Row(f'> = {ans:<39} copy', lambda: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(ans, -1)))
+        if tm: top.append(Row(f'> Start timer: {notices.span(tm[0])} {tm[1]}', lambda: self.add_timer(*tm)))
+        if q == 'timer': top.append(Row('Type minutes, like: timer 10 tea'))
+        if self.timers and q and 'timer'.startswith(q.split(' ')[0]): top.append(Row(f'> Cancel {len(self.timers)} running timer(s)', self.clear_timers))
+        L = self.head('Search') + top + [Row('> ' + n[:40], lambda a=a: launch(a)) for n, a in A] + [Row(f'> {n:<41} terminal page', f) for n, f in pages[:3]]
         L += [Row(f'> {p[:40]:<41} project', lambda p=p: self.go(self.project, p)) for p in P] + [Row('> ' + os.path.relpath(f, HOME)[-56:], lambda f=f: spawn('xdg-open', f)) for f in F]
-        return (L if len(L) > 4 else L + [Row('No matches.' if q else 'Type to search.')])[:23]
+        return L[:22] + [Row(f'> Search the web for "{self.query.strip()[:44]}"', lambda: spawn('xdg-open', 'https://www.google.com/search?q=' + urllib.parse.quote_plus(self.query.strip())))] if q.strip() else L + [Row('Type to search.')]
     def set_query(self, q):
         self.query = q
         if self.page != self.search: self.go(self.search)
@@ -188,7 +215,7 @@ class Extras:
         self.redo(); return True
     # ---- radio
     def tune(self, i):
-        self.stop_radio()
+        self.stop_radio(); self.station = i
         for m in self.media:
             if m['status'] == 'Playing': self.media_cmd(m, 'Pause')
         self.play = Gst.ElementFactory.make('playbin', None)
@@ -255,8 +282,8 @@ class Extras:
         def put(k, v): CFG[k] = v; save_cfg(); self.recolor(); self.redo()
         def city(c): CFG['city'] = c.strip()[:40]; CFG.pop('geo', None); save_cfg(); self.weather = ''; self.get_weather(); self.redo()
         t = lambda k, n: Row(f'> {n:<28}[{"ON" if CFG[k] else "OFF"}]', lambda: put(k, not CFG[k]))
-        b = lambda d: (set_bright(bright() + d), self.redo())
-        return self.head('Display') + [Row('Brightness  ' + '[' + '#' * (bright() // 5) + '.' * (20 - bright() // 5) + f'] {bright()}%'), Row('> Brighter', lambda: b(10)), Row('> Dimmer', lambda: b(-10)), Row(), Row(f'> {"Color":<28}[{"AMBER" if CFG["amber"] else "GREEN"}]', lambda: put('amber', not CFG['amber'])), t('flicker', 'Flicker and Glitches'), t('band', 'Rolling Band'), t('glow', 'Afterglow'), t('robot', 'Robot Helper'), t('saver', 'Screensaver (5 minutes)'), Row(), Row('> Preview Screensaver', lambda: self.show_saver()),
+        b = lambda d: (self.turn_to('bright', self.lit + d), self.redo()); lit = round(self.lit)
+        return self.head('Display') + [Row('Brightness  ' + '[' + '#' * (lit // 5) + '.' * (20 - lit // 5) + f'] {lit}%'), Row('> Brighter', lambda: b(10)), Row('> Dimmer', lambda: b(-10)), Row(), Row(f'> {"Color":<28}[{"AMBER" if CFG["amber"] else "GREEN"}]', lambda: put('amber', not CFG['amber'])), t('flicker', 'Flicker and Glitches'), t('band', 'Rolling Band'), t('glow', 'Afterglow'), t('notices', 'System Messages'), t('saver', 'Screensaver (5 minutes)'), Row(), Row('> Preview Screensaver', lambda: self.show_saver()),
             Row(f'> {"Weather City":<28}[{CFG["city"] or "NOT SET"}]', lambda: self.ask('City (blank turns weather off): ', city, CFG['city'])), Row('Setting a city looks up weather on open-meteo.com.')] + self.back()
     # ---- weather and info panel
     def get_weather(self):
@@ -283,6 +310,7 @@ class Extras:
         except (StopIteration, OSError): pass
         if self.playing: L.append(('Radio: ' + self.playing[1])[:36])
         if getattr(self, 'upd', False): L.append('Updates installing')
+        if self.timers: L.append(f'Timer: {notices.span(self.timers[0][0] - time.time())} {self.timers[0][1]}'[:36])
         q = quests.tracked()
         if q: s = next((t for d, t in q['steps'] if not d), ''); L += ['', ('QUEST: ' + q['name'])[:36]] + (['[ ] ' + s[:32]] if s else [])
         for i, l in enumerate(L): self.text(cr, x, y0 + (4 + i) * self.ch, l)
@@ -291,32 +319,149 @@ class Extras:
             t = '> ' + re.sub(r'[^\x20-\x7e]', '', name).strip()[:32]; self.hits.append(([(x, y0 + (y + 1 + i) * self.ch, t, 35 * self.cw)], lambda x=xid: self.show_window(x), t))
     # ---- working controls on the casing: volume knob, brightness knob, power switch
     def controls(self, cr, w, h):
-        sx, sy = w / 1920, h / 1040; q = min(sx, sy)
-        for x, v in ((1180, self.vol), (1400, self.lit)):
-            a = math.radians(135 + 270 * max(0, min(100, v)) / 100); cr.set_line_cap(cairo.LINE_CAP_ROUND)
-            for o, c, t in ((1, (0, 0, 0, .6), 3.4), (0, (.72, .75, .72, 1), 2.6)): cr.set_source_rgba(*c); cr.set_line_width(t * q); cr.move_to(x * sx + math.cos(a) * 4 * q, 1011 * sy + o + math.sin(a) * 4 * q); cr.line_to(x * sx + math.cos(a) * 12 * q, 1011 * sy + o + math.sin(a) * 12 * q); cr.stroke()
+        cr.save(); cr.scale(w / 1920, h / 1040)
+        for x, on in zip(LAMPS, self.lamps):
+            if on:
+                g = cairo.RadialGradient(x, 1006, 4, x, 1006, 46); g.add_color_stop_rgba(0, 1, .66, .2, .42); g.add_color_stop_rgba(1, 1, .5, .1, 0); cr.set_source(g); cr.rectangle(x - 46, 984, 92, 50); cr.fill()
+                cr.set_source_rgba(1, .74, .28, .72); cr.rectangle(x - 18, 998, 36, 16); cr.fill(); cr.set_source_rgba(1, .95, .7, .5); cr.rectangle(x - 11, 1002, 22, 7); cr.fill()
+        if self.playing:   # tube light behind the speaker slots
+            for i in range(11): a = self.tube * (1 - abs(i - 5) / 9); g = cairo.LinearGradient(0, 996, 0, 1026); g.add_color_stop_rgba(0, 1, .45, .1, a * .25); g.add_color_stop_rgba(.7, 1, .55, .15, a); g.add_color_stop_rgba(1, 1, .5, .1, a * .4); cr.set_source(g); cr.rectangle(697 + 27 * i, 998, 6, 26); cr.fill()
+        for i, x in enumerate(KEYS):
+            k = f'key{i}'; lit = i == 3 and self.playing
+            if self.down == k: cr.set_source_rgba(0, 0, 0, .38); cr.rectangle(x - 41, 997, 82, 28); cr.fill(); cr.set_source_rgba(0, 0, 0, .5); cr.rectangle(x - 41, 997, 82, 5); cr.fill()
+            elif self.over == k or lit: cr.set_operator(cairo.OPERATOR_COLOR_DODGE); cr.set_source_rgb(*((.24, .30, .20) if self.over == k else (.16, .20, .12))); cr.rectangle(x - 40, 998, 80, 26); cr.fill(); cr.set_operator(cairo.OPERATOR_OVER)
+        x = 1467 if CFG['amber'] else 1449; cr.set_source_rgba(0, 0, 0, .5); cr.rectangle(x, 998, 18, 26); cr.fill()   # the pressed side of the rocker is in shadow
+        cr.set_source_rgba(1, 1, 1, .16); cr.rectangle(1449 if CFG['amber'] else 1467, 998, 18, 3); cr.fill()
+        if self.over == 'lock': cr.set_source_rgba(1, 1, 1, .14); cr.arc(1566, 1011, 14, 0, 7); cr.fill()
+        if self.over == 'power' or self.down == 'power': cr.set_source_rgba(*((1, .8, .5, .22) if self.down != 'power' else (0, 0, 0, .4))); cr.rectangle(1676, 993, 36, 36); cr.fill()
+        for k, x in KNOBS.items():
+            a = math.radians(135 + 270 * self.needle[k] / 100); cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            if self.over == k or self.drag and self.drag[0] == k: cr.set_source_rgba(1, 1, 1, .10); cr.arc(x, 1011, 19, 0, 7); cr.fill()
+            for o, c, t in ((1, (0, 0, 0, .6), 3.8), (0, (.72, .75, .72, 1), 2.8)): cr.set_source_rgba(*c); cr.set_line_width(t); cr.move_to(x + math.cos(a) * 5, 1011 + o + math.sin(a) * 5); cr.line_to(x + math.cos(a) * 14, 1011 + o + math.sin(a) * 14); cr.stroke()
+        cr.restore()
     def control_at(self, e):
+        "the part of the casing under the mouse; 'case' is bare metal, None is the glass"
         if not self.case: return None
         x, y = e.x * 1920 / self.case[0], e.y * 1040 / self.case[1]
-        if not 986 <= y <= 1036: return None
-        return 'volume' if abs(x - 1180) < 28 else 'bright' if abs(x - 1400) < 28 else 'power' if 1668 <= x <= 1720 else None
-    def turn(self, which, step):
-        if which == 'volume': self.set_volume(self.vol + step)
-        else: set_bright(self.lit + step); self.lit = bright()
-        sound('hover', .03); self.redo() if self.page in (self.sounds, self.display) else self.area.queue_draw()
+        if y >= 984: return next((k for k, (a, b) in PARTS.items() if a <= x <= b), 'case')
+        return 'case' if not (62 <= x <= 1858 and 36 <= y <= 958) else None
+    def deck(self, k):
+        "redraw one part of the control deck"
+        if self.case and k in PARTS: a, b = PARTS[k]; q = self.case[0] / 1920; y = int(self.case[1] * 980 / 1040); self.area.queue_draw_area(int((a - 26) * q), y, int((b - a + 52) * q) + 1, self.case[1] - y)
+    def point(self, c):
+        if c == self.over: return
+        old, self.over = self.over, c; self.deck(old); self.deck(c)
+        if c in PARTS and c not in ('lamps', 'badge'): sound('hover', .05)
+        n = None if c in (None, 'case', 'badge') else 'ns-resize' if c in KNOBS else 'pointer'
+        if self.live and self.area.get_window(): self.area.get_window().set_cursor(n and Gdk.Cursor.new_from_name(self.area.get_display(), n))
+    def run_lamps(self):
+        "DISK and NET blink with real activity. CELL: steady is fine, slow blink is charging, fast blink is low"
+        if self.covered(): return True
+        self.beat += 1; n = self.beat; old = list(self.lamps); d = sum(int(l.split()[5]) + int(l.split()[9]) for l in read('/proc/diskstats').splitlines() if re.search(r' (sd[a-z]|nvme\d+n\d+|vd[a-z]|mmcblk\d+) ', l)); t = sum(int(l.split(':')[1].split()[0]) + int(l.split(':')[1].split()[8]) for l in read('/proc/net/dev').splitlines()[2:] if not l.strip().startswith('lo:'))
+        if n % 20 == 1: self.power = notices.battery()
+        p, st = self.power; self.lamps = [d != self.moved[0] and not (old[0] and n % 2), t != self.moved[1] and not (old[1] and n % 2), p is not None and (n % 2 == 0 if p <= 20 and st == 'discharging' else n % 8 < 4 if st == 'charging' else True)]; self.moved = (d, t)
+        if self.lamps != old: self.deck('lamps')
+        if self.playing: self.tube = random.uniform(.55, .95)
+        if self.playing or self.tube: self.deck('grille'); self.tube = self.tube if self.playing else 0
+        return True
+    def thump(self):
+        "hit bare metal: the picture jumps, as it should"
+        sound('thump', .1); self.hitlog = [t for t in self.hitlog if time.time() - t < 4] + [time.time()]
+        if len(self.hitlog) == 5: self.hitlog = []; self.tell('Percussive maintenance successful.', stay=5)
+        if self.live and not self.fold: self.shift += 1; self.slip = .8; self.ghost = None; GLib.timeout_add(40, self.settle, self.shift, time.time()); self.jolt(4)
+    def use(self, c):
+        "press a part of the deck"
+        self.down = c; self.deck(c)
+        if c == 'case' or c == 'badge': self.thump(); return
+        sound('select')
+        if c == 'lamps': self.go(self.status)
+        elif c == 'key0': self.open_claude()
+        elif c == 'key1': self.browser()
+        elif c == 'key2': self.go(self.files)
+        elif c == 'key3': self.go(self.radio)
+        elif c == 'grille': self.stop_radio() if self.playing else self.tune(self.station)
+        elif c == 'color': CFG['amber'] = not CFG['amber']; save_cfg(); self.recolor(); self.page == self.display and self.redo()
+        elif c == 'lock': self.collapse(lambda: spawn('cinnamon-screensaver-command', '--lock'))
+        elif c == 'power': self.go(self.power_page)
+    def level_of(self, k): return self.vol if k == 'volume' else self.lit
+    def turn_to(self, k, v, push=True):
+        "set a knob. The needle and the real value glide there together; push=False only follows a change made elsewhere"
+        v = max(0, min(100, v)); old = self.level_of(k)
+        if k == 'volume': self.vol = v
+        else: self.lit = v
+        if push:
+            self.push.add(k); self.touched = time.time(); self.readout = k
+            if v // 5 != old // 5: sound('hover', .05)
+        if not self.live: self.needle[k] = v; push and self.apply(k, v); return
+        if not self.turning: self.turning = True; self.spin(); GLib.timeout_add(16, self.spin)
+    def spin(self):
+        busy = False
+        for k, x in KNOBS.items():
+            d = self.level_of(k) - self.needle[k]
+            if d:
+                self.needle[k] = self.level_of(k) if abs(d) < .4 else self.needle[k] + d * .3; busy = True
+                self.deck(k)
+                if k in self.push: self.send(k, self.needle[k])
+        if self.readout: self.readout_dirty()
+        if busy: return True
+        self.turning = False
+        if self.push: self.push.clear(); GLib.timeout_add(1300, self.hide_readout, self.touched); self.page in (self.sounds, self.display) and not self.drag and self.redo()
+        return False
+    def send(self, k, v):
+        "the sound and brightness commands run on their own thread, and only the newest value is sent"
+        self.want[k] = v
+        if not self.wake: self.wake = threading.Event(); threading.Thread(target=self.sender, daemon=True).start()
+        self.wake.set()
+    def sender(self):
+        while True:
+            self.wake.wait(); self.wake.clear()
+            while self.want:
+                k, v = self.want.popitem()
+                try: self.apply(k, v)
+                except Exception: traceback.print_exc()
+                time.sleep(.02)
+    def apply(self, k, v): out('pactl', 'set-sink-volume', '@DEFAULT_SINK@', f'{round(v)}%') if k == 'volume' else set_bright(v)
+    def draw_readout(self, cr, x0, y):
+        if not self.readout: return
+        n = round(self.needle[self.readout]); k = round(n / 5); t = f'{"VOLUME" if self.readout == "volume" else "BRIGHT"} [{"#" * k}{"." * (20 - k)}] {n:3}%'
+        cr.set_source_rgb(0, .05, .02); cr.rectangle(x0 + 64 * self.cw - 8, y, len(t) * self.cw + 16, self.ch); cr.fill(); self.text(cr, x0 + 64 * self.cw, y, t)
+    def readout_dirty(self): self.dirty(self.x0 + 64 * self.cw, self.cur[1], 35 * self.cw, self.ch)
+    def hide_readout(self, t):
+        if t == self.touched and not self.drag: self.readout = None; self.readout_dirty()
+        return False
     def press_control(self, e):
         c = self.control_at(e)
-        if c == 'power': sound('select'); self.go(self.power)
-        elif c: self.turn(c, 10 if e.x * 1920 / self.case[0] >= (1180 if c == 'volume' else 1400) else -10)
+        if c in KNOBS: self.drag = [c, e.x, e.y, self.level_of(c), False]; self.touched = time.time()
+        elif c: self.use(c)
         return bool(c)
+    def drag_knob(self, e):
+        "hold a knob and move up or right for more, down or left for less"
+        if self.drag and not e.state & Gdk.ModifierType.BUTTON1_MASK: self.end_drag()
+        if not self.drag:
+            self.point(self.control_at(e)); return False
+        k, x, y, v, moved = self.drag; d = (e.x - x) - (e.y - y)
+        if moved or abs(d) > 3: self.drag[4] = True; self.turn_to(k, v + d * 1920 / self.case[0] / 2.4)
+        return True
+    def end_drag(self):
+        self.drag = None; self.touched = time.time(); GLib.timeout_add(1300, self.hide_readout, self.touched)
+        if self.page in (self.sounds, self.display): self.redo()
+    def on_release(self, w, e):
+        if self.down: d, self.down = self.down, None; self.deck(d)
+        if e.button != 1 or not self.drag: return
+        k, x, _, v, moved = self.drag
+        if not moved: self.turn_to(k, v + (5 if x * 1920 / self.case[0] >= KNOBS[k] else -5))
+        self.end_drag()
     def on_scroll(self, w, e):
-        c = self.control_at(e); s = {Gdk.ScrollDirection.UP: 5, Gdk.ScrollDirection.DOWN: -5}.get(e.direction)
-        if c in ('volume', 'bright') and s: self.turn(c, s)
-    def set_volume(self, v): self.vol = max(0, min(100, v)); out('pactl', 'set-sink-volume', '@DEFAULT_SINK@', f'{self.vol}%')
+        c = self.control_at(e)
+        if c not in KNOBS: return
+        s = -4 * e.get_scroll_deltas()[2] if e.direction == Gdk.ScrollDirection.SMOOTH else {Gdk.ScrollDirection.UP: 4, Gdk.ScrollDirection.DOWN: -4}.get(e.direction, 0)
+        if s: self.turn_to(c, self.level_of(c) + s)
     def poll_controls(self):
         def load(): m = re.search(r'(\d+)%', out('pactl', 'get-sink-volume', '@DEFAULT_SINK@')); return (int(m[1]) if m else 0, bright())
         def done(v):
-            if v != (self.vol, self.lit): self.vol, self.lit = v; self.area.queue_draw()
+            if self.drag or self.turning or time.time() - self.touched < 2: return
+            for k, n in zip(KNOBS, v):
+                if abs(min(100, n) - self.level_of(k)) > 1: self.turn_to(k, n, False)
         self.bg(load, done)
     def extra_draw(self, cr, x0, y0):
         if self.page == self.radio:
@@ -345,7 +490,10 @@ class Extras:
         if i != self.sel and self.live and CFG['glow'] and self.sel < len(self.hits):
             new = not self.trail; self.trail += [[x - 4, y, (wd or len(t) * self.cw) + 8, 6] for x, y, t, wd in self.hits[self.sel][0]]
             if new: GLib.timeout_add(50, self.fade)
-        self.sel = i
+        old, self.sel = self.sel, i
+        if self.page == self.hack: self.area.queue_draw(); return
+        for n in (old, i):
+            for x, y, t, wd in self.hits[n][0] if n < len(self.hits) else (): self.dirty(x - 4, y, (wd or len(t) * self.cw) + 8, self.ch)
     def fade(self):
         for t in self.trail: t[3] -= 1; self.dirty(t[0], t[1], t[2], self.ch)
         self.trail = [t for t in self.trail if t[3] > 0]; return bool(self.trail)
@@ -447,9 +595,12 @@ class Extras:
         else: self.stop_vis()
         if self.page == self.main: self.scan_windows()
     def extras_refresh(self):
-        if self.covered(): return
+        if self.covered() or self.drag or self.turning: return
         self.poll_controls()
-        if self.page == self.main: self.scan_windows(); self.upd = updating(); self.notice(); self.area.queue_draw()
+        if self.page == self.main:
+            self.scan_windows(); self.bg(lambda: (updating(),), lambda v: setattr(self, 'upd', v[0])); self.notice()
+            look = (time.strftime('%H:%M'), str(self.windows), self.weather, notices.battery(), str(self.playing), getattr(self, 'upd', False), str(quests.tracked()), CFG['city'])
+            if look != self.look or self.timers: self.look = look; self.area.queue_draw()   # nothing new, nothing to draw
         elif self.page == self.radio: self.poll_media()
     def key_extra(self, e, k):
         u = Gdk.keyval_to_unicode(e.keyval); mod = e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK); ch = chr(u) if u >= 32 and u != 127 and not mod else ''

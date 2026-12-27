@@ -38,3 +38,4 @@ R=22050; n=R*10   # looping monitor hum
 save("hum",[min(1,i/(.5*R),(n-i)/(.5*R))*(math.sin(2*math.pi*60*i/R)+.5*math.sin(2*math.pi*120*i/R)+.18*math.sin(2*math.pi*240*i/R))*(1+.08*math.sin(2*math.pi*.5*i/R)) for i in range(n)],.11)
 R=44100; tone=lambda f,d:[v*math.exp(-i/R*3.2) for i,v in enumerate(flat(f,d))]   # quest done: relay clunk and three dull rising tones
 save("quest",mix([(0,.6,key(.08,150,2200,1.3)),(.07,.7,tone(294,.2)),(.24,.75,tone(370,.2)),(.41,.9,tone(440,.75))],1.25),.30)
+R=44100; save("thump",mix([(0,1,key(.3,62,500,3)),(.004,.35,key(.12,240,1600,.8)),(.09,.18,key(.1,330,2200,.4))],.4),.6)   # a fist on the casing

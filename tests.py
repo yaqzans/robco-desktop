@@ -71,7 +71,7 @@ def run(r, shot):
     # every part of the deck does its job
     did = []; ex = extras.__dict__; keep = ex['spawn']; ex['spawn'] = r.open_claude.__func__.__globals__['spawn'] = lambda *a, **k: did.append(a); r.browser = lambda: did.append(('web',)); r.tune = lambda i: (did.append(('tune', i)), setattr(r, 'playing', [i, 'On air']))
     press = lambda x, y=1011: (r.on_click(None, P(x, y)), r.on_release(None, P(x, y)))
-    press(284); assert did[-1][0] == 'gnome-terminal'; press(384); assert did[-1] == ('web',); press(484); assert r.page == r.files; press(584); assert r.page == r.radio; press(146); assert r.page == r.status
+    press(284); assert did[-1] in (('claude-desktop',), ('xdg-open', 'https://claude.ai')); press(384); assert did[-1] == ('web',); press(484); assert r.page == r.files; press(584); assert r.page == r.radio; press(146); assert r.page == r.status
     r.go(r.main); press(830); assert did[-1] == ('tune', 0) and r.playing; r.lamps = [True, False, True]; r.tube = .8; r.over = 'key1'; r.down = 'key0'; shot('deck'); r.down = r.over = None; r.lamps = [False] * 3; press(830); assert not r.playing
     press(1467); assert extras.CFG['amber']; shot('deck_amber'); press(1467); assert not extras.CFG['amber']; shot('_'); press(1566); assert did[-1] == ('cinnamon-screensaver-command', '--lock'); r.queue = []; [press(x, y) for x, y in ((20, 20), (1905, 500), (1808, 1011), (900, 20), (30, 970))]; assert 'Percussive' in r.queue[-1][0]; r.queue = []
     assert all(r.control_at(P(x, y)) is None for x in range(140, 1790, 55) for y in range(70, 940, 40)); ex['spawn'] = r.open_claude.__func__.__globals__['spawn'] = keep; del r.browser, r.tune

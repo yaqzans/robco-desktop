@@ -375,7 +375,7 @@ class Extras:
         if c == 'case' or c == 'badge': self.thump(); return
         sound('select')
         if c == 'lamps': self.go(self.status)
-        elif c == 'key0': self.open_claude()
+        elif c == 'key0': self.open_claude_app()
         elif c == 'key1': self.browser()
         elif c == 'key2': self.go(self.files)
         elif c == 'key3': self.go(self.radio)

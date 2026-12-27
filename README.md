@@ -77,7 +77,7 @@ The terminal is your desktop, so it sits behind your windows. Press **Super+D** 
 | Part | What it does |
 |---|---|
 | DISK, NET and CELL lamps | Blink with real disk and network activity. CELL is steady when fine, blinks slowly when charging and fast when low |
-| CLAUDE, WEB, FILES, RADIO | Open them |
+| CLAUDE, WEB, FILES, RADIO | Open the Claude app, your browser, your folders and the radio |
 | Speaker slots | Radio on or off. They glow while it plays |
 | VOLUME, BRIGHT | Smooth volume and screen brightness |
 | COLOR | Green or amber |
